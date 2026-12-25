@@ -42,11 +42,11 @@ public sealed class RitualScanner
     enum Look { Plain, Dim, Framed, FramedGrey }
 
     sealed record Template(PricedItem Item, int W, int H, float[] Values);
-    readonly List<Template> templates;
+    readonly List<IGrouping<(int W, int H), Template>> sizes;
 
     public RitualScanner(IEnumerable<ItemIcon> icons) =>
-        templates = icons.Where(i => i.W is >= 1 and <= Columns && i.H is >= 1 and <= Rows)
-            .Select(i => new Template(i.Item, i.W, i.H, Compose(i))).ToList();
+        sizes = icons.Where(i => i.W is >= 1 and <= Columns && i.H is >= 1 and <= Rows)
+            .Select(i => new Template(i.Item, i.W, i.H, Compose(i))).GroupBy(t => (t.W, t.H)).ToList();
 
     // ----- finding the window -----
 
@@ -150,34 +150,45 @@ public sealed class RitualScanner
         for (var r = 0; r < Rows; r++)
             for (var c = 0; c < Columns; c++) filled[c, r] = Filled(small, w, c, r);
 
-        // Every picture at every place it could be, best match first.
-        var found = new List<(double Score, double Lead, int C, int R, Template T)>();
-        for (var r = 0; r < Rows; r++)
-            for (var c = 0; c < Columns; c++)
-                if (filled[c, r])
-                    foreach (var size in templates.GroupBy(t => (t.W, t.H)))
-                    {
-                        if (!Free(filled, c, r, size.Key.W, size.Key.H)) continue;
-                        var look = LookOf(small, w, c, r, size.Key.W, size.Key.H);
-                        var ranked = size
-                            // A quick look picks the likely ones; only those are tried a little to each side.
-                            .Select(t => (S: Match(small, w, c * Size, r * Size, t, look), T: t)).OrderByDescending(x => x.S).Take(8)
-                            .Select(x => (S: Compare(small, w, c, r, x.T, look), x.T)).OrderByDescending(x => x.S).Take(2).ToList();
-                        var lead = ranked.Count > 1 ? ranked[0].S - ranked[1].S : 1;
-                        found.Add((ranked[0].S, lead, c, r, ranked[0].T));
-                    }
-
         var spots = new List<RitualSpot>();
-        foreach (var f in found.Where(f => f.Score >= MinScore && f.Lead >= MinLead).OrderByDescending(f => f.Score))
+        // What is left after the first pass may be drawn in another tint, so only its shape is compared.
+        Dictionary<(int, int), double> best = new();
+        foreach (var shapeOnly in new[] { false, true })
         {
-            if (!Free(filled, f.C, f.R, f.T.W, f.T.H)) continue;
-            for (var r = 0; r < f.T.H; r++) for (var c = 0; c < f.T.W; c++) filled[f.C + c, f.R + r] = false;
-            spots.Add(new(f.C, f.R, f.T.W, f.T.H, f.T.Item, f.Score));
+            // Every picture at every place it could be, best match first.
+            var cells = (from r in Enumerable.Range(0, Rows) from c in Enumerable.Range(0, Columns) where filled[c, r] select (c, r)).ToList();
+            var found = cells.AsParallel().AsOrdered().WithDegreeOfParallelism(Math.Clamp(Environment.ProcessorCount / 2, 1, 4))
+                .SelectMany(x => Candidates(small, w, filled, x.c, x.r, shapeOnly)).ToList();
+            foreach (var f in found) best[(f.C, f.R)] = Math.Max(best.GetValueOrDefault((f.C, f.R)), f.Score);
+            foreach (var f in found.Where(f => f.Score >= MinScore && f.Lead >= MinLead).OrderByDescending(f => f.Score))
+            {
+                if (!Free(filled, f.C, f.R, f.T.W, f.T.H)) continue;
+                for (var r = 0; r < f.T.H; r++) for (var c = 0; c < f.T.W; c++) filled[f.C + c, f.R + r] = false;
+                spots.Add(new(f.C, f.R, f.T.W, f.T.H, f.T.Item, f.Score));
+            }
         }
         for (var r = 0; r < Rows; r++)
             for (var c = 0; c < Columns; c++)
-                if (filled[c, r]) spots.Add(new(c, r, 1, 1, null, found.Where(f => f.C == c && f.R == r).Select(f => f.Score).DefaultIfEmpty().Max()));
+                if (filled[c, r]) spots.Add(new(c, r, 1, 1, null, best.GetValueOrDefault((c, r))));
         return spots;
+    }
+
+    List<(double Score, double Lead, int C, int R, Template T)> Candidates(float[] small, int w, bool[,] filled, int c, int r, bool shapeOnly)
+    {
+        var found = new List<(double, double, int, int, Template)>();
+        foreach (var size in sizes)
+        {
+            if (!Free(filled, c, r, size.Key.W, size.Key.H)) continue;
+            var look = LookOf(small, w, c, r, size.Key.W, size.Key.H);
+            if (shapeOnly) look = look is Look.Framed or Look.FramedGrey ? Look.FramedGrey : Look.Dim;
+            var ranked = size
+                // A quick look at every other pixel picks the likely ones; only those are compared in full, a little to each side.
+                .Select(t => (S: Match(small, w, c * Size, r * Size, t, look, 2), T: t)).OrderByDescending(x => x.S).Take(8)
+                .Select(x => (S: Compare(small, w, c, r, x.T, look), x.T)).OrderByDescending(x => x.S).Take(2).ToList();
+            var lead = ranked.Count > 1 ? ranked[0].S - ranked[1].S : 1;
+            found.Add((ranked[0].S, lead, c, r, ranked[0].T));
+        }
+        return found;
     }
 
     static bool Free(bool[,] filled, int c, int r, int w, int h)
@@ -249,22 +260,22 @@ public sealed class RitualScanner
         return best;
     }
 
-    static double Match(float[] small, int w, int left, int top, Template t, Look look) => look switch
+    static double Match(float[] small, int w, int left, int top, Template t, Look look, int step = 1) => look switch
     {
-        Look.Plain => Correlate(small, w, left, top, t, 1, false),
-        Look.Dim => new[] { 1, Frame }.Max(e => Math.Max(Correlate(small, w, left, top, t, e, false), Correlate(small, w, left, top, t, e, true))),
-        Look.Framed => Correlate(small, w, left, top, t, Frame, false),
-        _ => Correlate(small, w, left, top, t, Frame, true)
+        Look.Plain => Correlate(small, w, left, top, t, 1, false, step),
+        Look.Dim => new[] { 1, Frame }.Max(e => Math.Max(Correlate(small, w, left, top, t, e, false, step), Correlate(small, w, left, top, t, e, true, step))),
+        Look.Framed => Correlate(small, w, left, top, t, Frame, false, step),
+        _ => Correlate(small, w, left, top, t, Frame, true, step)
     };
 
-    static double Correlate(float[] small, int w, int left, int top, Template t, int edge, bool grey)
+    static double Correlate(float[] small, int w, int left, int top, Template t, int edge, bool grey, int step)
     {
         int tw = t.W * Size, th = t.H * Size, n = 0;
         double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
-        for (var y = edge; y < th - edge; y++)
+        for (var y = edge; y < th - edge; y += step)
         {
             if (top + y < 0 || top + y >= Rows * Size) continue;
-            for (var x = edge; x < tw - edge; x++)
+            for (var x = edge; x < tw - edge; x += step)
             {
                 if (left + x < 0 || left + x >= w || Covered(x, y, tw, th)) continue;
                 int i = ((top + y) * w + left + x) * 3, j = (y * tw + x) * 3;

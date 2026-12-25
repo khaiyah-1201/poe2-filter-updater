@@ -40,12 +40,14 @@ sealed class RitualOverlay : Form
     RitualGrid? known;
     // Set while a picture is being read: rerolled again, or the prices are no longer wanted.
     bool again, cancelled;
+    // Finished early when the rescan key is pressed during the wait.
+    TaskCompletionSource? waiting;
     RitualScanner? scanner;
     RitualPrices? prices;
     IntPtr game;
     (RitualGrid Grid, List<RitualSpot> Spots)? result;
     string? message;
-    DateTime hideAt;
+    DateTime hideAt, shownAt;
     bool scanning, listening, mouse;
 
     public RitualOverlay()
@@ -130,16 +132,20 @@ sealed class RitualOverlay : Form
 
     void KeyPressed(int key)
     {
-        if (key == rescanKey) _ = Run(0, tellIfMissing: true);
+        if (key == rescanKey)
+        {
+            if (waiting is { } w) w.TrySetResult();
+            // Pressed while waiting for prices that have just appeared: keep them.
+            else if (result is null || DateTime.Now - shownAt > TimeSpan.FromSeconds(1.5)) _ = Run(0, tellIfMissing: true);
+        }
         else if (key is 16 or 17 or 18 or 119) return; // Shift, Ctrl, Alt and the usual screenshot key
-        else if (key == 27) WindowClosed();
+        else if (key is 27 or 32) WindowClosed(); // Escape and Space close the game's windows
         // The game's key also closes the window, so with prices showing or on their way it only clears them.
         else if (openKeys.Contains(key))
         {
             if (result is not null || scanning) WindowClosed();
             else _ = Run(delay, tellIfMissing: false);
         }
-        else if (result is not null) Dismiss();
     }
 
     // Clicks on items or the defer button keep the prices; rerolling or closing the window makes them wrong.
@@ -221,8 +227,13 @@ sealed class RitualOverlay : Form
             var showing = Visible;
             Dismiss();
             game = window;
+            // Sits above the Ritual window, so it may be in the picture.
+            if (tellIfMissing || afterReroll) ShowMessage("Reading prices...", 10);
             // Gives the window time to open, and our own prices time to leave the screen.
-            await Task.Delay(showing ? Math.Max(wait, 80) : wait);
+            waiting = new();
+            await Task.WhenAny(Task.Delay(wait), waiting.Task);
+            waiting = null;
+            if (showing) await Task.Delay(80);
             if (GetForegroundWindow() != window || cancelled || again) return;
             if (scanner is not { } s || prices is null)
             {
@@ -240,28 +251,49 @@ sealed class RitualOverlay : Form
                 return spots.Count > 0 ? (last, spots) : null;
             });
             Log.Add($"Ritual scan ({kind}, {p.Width}x{p.Height}): " + (found is { } f ? $"{f.Item2.Count(x => x.Item is not null)} of {f.Item2.Count} named" : "no window found"));
+            if (found is { } unread && unread.Item2.Any(x => x.Item is null))
+                try { KeepPicture(p, unread.Item1); } catch (Exception e) { Log.Add("Ritual overlay: " + e.Message); }
             if (GetForegroundWindow() != window) return;
             if (found is null)
             {
                 known = null;
                 ListenToMouse();
                 if (tellIfMissing) ShowMessage("No Ritual window found.");
+                else Dismiss();
                 return;
             }
             if (!listening || cancelled || again) return;
+            message = null;
+            shownAt = DateTime.Now;
             result = found;
             known = found.Value.Item1;
             ListenToMouse();
             Display(TimeSpan.FromMinutes(3));
         }
         catch (Exception e) { Log.Add("Ritual overlay: " + e.Message); }
-        finally { scanning = false; }
+        finally
+        {
+            waiting = null;
+            scanning = false;
+        }
     }
 
-    void ShowMessage(string text)
+    // The part of the last picture with items it could not name, to find out why. Stays on this PC.
+    static void KeepPicture(Pixels p, RitualGrid g)
+    {
+        var area = Rectangle.Intersect(new(0, 0, p.Width, p.Height), Rectangle.Round(new RectangleF((float)(g.X - g.Cell), (float)(g.Y - 2 * g.Cell), (float)(14 * g.Cell), (float)(14 * g.Cell))));
+        if (area.Width < 1 || area.Height < 1) return;
+        using var b = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppArgb);
+        var d = b.LockBits(new(0, 0, area.Width, area.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        for (var y = 0; y < area.Height; y++) Marshal.Copy(p.Argb, (area.Y + y) * p.Width + area.X, d.Scan0 + y * d.Stride, area.Width);
+        b.UnlockBits(d);
+        b.Save(Path.Combine(Settings.Folder, "ritual-unread.png"), ImageFormat.Png);
+    }
+
+    void ShowMessage(string text, int seconds = 3)
     {
         message = text;
-        Display(TimeSpan.FromSeconds(3));
+        Display(TimeSpan.FromSeconds(seconds));
     }
 
     void Display(TimeSpan time)
