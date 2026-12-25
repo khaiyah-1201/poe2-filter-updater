@@ -1,0 +1,7 @@
+bin/
+obj/
+.vs/
+*.user
+publish/
+# Generated or third-party filters never belong in the repo
+*.filter

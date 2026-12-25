@@ -1,0 +1,91 @@
+using System.Text.Json;
+
+namespace Poe2FilterUpdater;
+
+public sealed record UpdateResult(string League, double DivinePrice, List<PricedItem> Items, List<Rule> Rules,
+    string OutputPath, bool Changed, int TierChanges, List<string> Skipped);
+
+public sealed class Updater
+{
+    readonly PriceClient client;
+    readonly string outputFolder, stateFolder;
+
+    public Updater(PriceClient client, string? outputFolder = null, string? stateFolder = null)
+    {
+        this.client = client;
+        this.outputFolder = outputFolder ?? GameFolder.Root;
+        this.stateFolder = stateFolder ?? Settings.Folder;
+    }
+
+    /// <summary>Scans prices and rewrites the filter. Any failure throws before the existing filter is touched.</summary>
+    public async Task<UpdateResult> Run(Settings s, IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        if (!Directory.Exists(outputFolder))
+            throw new InvalidOperationException($"Path of Exile 2 folder not found: {outputFolder}");
+        if (string.IsNullOrWhiteSpace(s.OutputName) || s.OutputName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidOperationException("The filter name contains characters that are not allowed.");
+        var output = Path.Combine(outputFolder, s.OutputName + ".filter");
+        if (File.Exists(output) && !GameFolder.IsOurs(output))
+            throw new InvalidOperationException($"{output} was not made by this program, so it will not be overwritten.");
+
+        string? baseText = null;
+        if (s.BaseFilter != "")
+        {
+            if (!File.Exists(s.BaseFilter)) throw new InvalidOperationException($"Base filter not found: {s.BaseFilter}");
+            if (GameFolder.IsOurs(s.BaseFilter)) throw new InvalidOperationException("The base filter cannot be this program's own output.");
+            baseText = await File.ReadAllTextAsync(s.BaseFilter, ct);
+        }
+
+        progress?.Report("Reading leagues...");
+        var leagues = await client.Leagues(ct);
+        var league = s.League == ""
+            ? leagues.FirstOrDefault(l => l.IsCurrent && !l.Name.StartsWith("HC ")) ?? throw new InvalidOperationException("No current league found.")
+            : leagues.FirstOrDefault(l => l.Name == s.League) ?? throw new InvalidOperationException($"League not found: {s.League}");
+        if (league.DivinePrice <= 0) throw new InvalidOperationException($"No Divine Orb price yet for {league.Name}.");
+
+        progress?.Report("Reading item names...");
+        var known = await KnownNames(ct);
+        var items = await client.Prices(league.Name, progress, ct);
+        if (!items.Any(i => i.Price > 0)) throw new InvalidOperationException($"No prices yet for {league.Name}.");
+
+        // The league rate can differ a little from the orb's own price, which would
+        // rank a Divine Orb as worth less than one Divine Orb.
+        var divine = items.FirstOrDefault(i => i.BaseType == "Divine Orb" && i.Price > 0)?.Price ?? league.DivinePrice;
+        var rules = Tiering.Build(items, divine, s, known);
+        if (rules.Count == 0) throw new InvalidOperationException("No priced item matched a known item name.");
+        var skipped = items.Where(i => i.Price > 0 && !known.Contains(Tiering.GameName(i.BaseType, known))).Select(i => i.BaseType).Distinct().ToList();
+
+        var body = FilterWriter.Write(rules, divine, s, baseText);
+        var changed = !File.Exists(output) || Body(await File.ReadAllTextAsync(output, ct)) != body;
+        if (changed)
+            AtomicFile.Write(output, $"{FilterWriter.Marker}\n# League: {league.Name}. Updated {DateTime.Now:yyyy-MM-dd HH:mm}. Prices: poe2scout.com\n" + body);
+
+        return new(league.Name, divine, items, rules, output, changed, TierChanges(league.Name, rules), skipped);
+    }
+
+    // Item names only change with game patches, so one download a day is plenty.
+    async Task<HashSet<string>> KnownNames(CancellationToken ct)
+    {
+        var path = Path.Combine(stateFolder, "item-names.txt");
+        if (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < TimeSpan.FromDays(1))
+            return (await File.ReadAllLinesAsync(path, ct)).ToHashSet();
+        var names = await client.BaseNames(ct);
+        Directory.CreateDirectory(stateFolder);
+        AtomicFile.Write(path, string.Join('\n', names));
+        return names;
+    }
+
+    static string Body(string text) => string.Join('\n', text.Split('\n').Skip(2));
+
+    int TierChanges(string league, List<Rule> rules)
+    {
+        var path = Path.Combine(stateFolder, "last-tiers.json");
+        var now = rules.GroupBy(r => $"{league}|{(r.Unique ? "unique " : "")}{r.BaseType}|{r.GemLevel}").ToDictionary(g => g.Key, g => g.Min(r => r.Tier));
+        Dictionary<string, Tier>? before = null;
+        try { if (File.Exists(path)) before = JsonSerializer.Deserialize<Dictionary<string, Tier>>(File.ReadAllText(path)); }
+        catch (JsonException) { } // only used for a count, so a damaged file just resets it
+        Directory.CreateDirectory(stateFolder);
+        AtomicFile.Write(path, JsonSerializer.Serialize(now));
+        return before is null ? 0 : now.Count(p => before.TryGetValue(p.Key, out var t) && t != p.Value);
+    }
+}

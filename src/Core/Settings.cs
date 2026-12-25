@@ -1,0 +1,60 @@
+using System.Text.Json;
+
+namespace Poe2FilterUpdater;
+
+public sealed class Settings
+{
+    /// <summary>Empty means the current softcore challenge league.</summary>
+    public string League { get; set; } = "";
+    /// <summary>Full path of the filter to build on. Empty means the small built-in one.</summary>
+    public string BaseFilter { get; set; } = "";
+    public string OutputName { get; set; } = "MarketFilter";
+    public int IntervalMinutes { get; set; } = 60;
+    public bool HighlightRares { get; set; } = true;
+    /// <summary>Below this many listings a price is not trusted enough for the top tiers.</summary>
+    public int MinListings { get; set; } = 5;
+    // Minimum value of each tier, in Divine Orbs.
+    public double TierS { get; set; } = 5;
+    public double TierA { get; set; } = 1;
+    public double TierB { get; set; } = 0.2;
+    public double TierC { get; set; } = 0.03;
+
+    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static string Folder => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Poe2FilterUpdater");
+    static string FilePath => Path.Combine(Folder, "settings.json");
+
+    public static Settings Load()
+    {
+        if (File.Exists(FilePath))
+        {
+            var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+            s.IntervalMinutes = Math.Clamp(s.IntervalMinutes, 30, 1440);
+            return s;
+        }
+        // First run: build on the filter the game is using. That filter already
+        // has its own opinion about rares, so leave them to it.
+        var active = GameFolder.ActiveFilter();
+        var first = new Settings { BaseFilter = active ?? "", HighlightRares = active is null };
+        first.Save();
+        return first;
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(Folder);
+        AtomicFile.Write(FilePath, JsonSerializer.Serialize(this, Json));
+    }
+}
+
+public static class AtomicFile
+{
+    /// <summary>Readers see the old file or the new one, never half of one.</summary>
+    public static void Write(string path, string text)
+    {
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, text);
+        File.Move(tmp, path, overwrite: true);
+    }
+}
