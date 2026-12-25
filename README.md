@@ -16,6 +16,7 @@ for keeps your normal styling.
 4. After later updates press the reload button there. The game does not reload filters by itself,
    and tools are not allowed to press it for you.
 
+The price list has a tab for each kind of item, and the search box looks in the open tab.
 Closing the window keeps the app running next to the clock. Right-click its icon to quit.
 `Poe2FilterUpdater.exe --once` does one update without a window.
 

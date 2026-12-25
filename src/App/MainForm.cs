@@ -21,6 +21,8 @@ sealed class MainForm : Form
     readonly Button update = new() { Text = "Update now", AutoSize = true, Padding = new Padding(8, 2, 8, 2) };
     readonly TextBox search = new() { PlaceholderText = "Search items", Width = 220 };
     readonly Label status = new() { AutoSize = true, Text = "Starting..." };
+    readonly TabControl tabs = new() { Dock = DockStyle.Fill, Multiline = true, Padding = new Point(9, 4) };
+    readonly Label empty = new() { Dock = DockStyle.Top, Height = 40, Padding = new Padding(10), Visible = false };
     readonly DataGridView grid = new()
     {
         Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToResizeRows = false,
@@ -76,7 +78,8 @@ sealed class MainForm : Form
         grid.Columns["Listings"].DefaultCellStyle.Format = "N0";
         grid.Columns["Category"].FillWeight = 60;
 
-        Controls.Add(grid);
+        SetTabs(Categories.Tabs(Array.Empty<PricedItem>()));
+        Controls.Add(tabs);
         Controls.Add(options);
         Controls.Add(new Label
         {
@@ -111,6 +114,7 @@ sealed class MainForm : Form
         rares.SelectedIndexChanged += (_, _) => SaveSettings();
         startup.CheckedChanged += (_, _) => SetStartup();
         search.TextChanged += (_, _) => FillGrid();
+        tabs.SelectedIndexChanged += (_, _) => { MoveGrid(); FillGrid(); };
         update.Click += async (_, _) => await RunUpdate();
         timer.Tick += async (_, _) => await RunUpdate();
         timer.Interval = settings.IntervalMinutes * 60_000;
@@ -200,6 +204,7 @@ sealed class MainForm : Form
             last = await new Updater(client).Run(settings, new Progress<string>(t => { if (busy) status.Text = t; }));
             Log.Add(Log.Describe(last));
             status.Text = $"{last.League}, 1 Divine = {last.DivinePrice:N0} Exalted. Checked {DateTime.Now:HH:mm}.";
+            SetTabs(Categories.Tabs(last.Items));
             FillGrid();
             if (last.Changed)
                 tray.ShowBalloonTip(6000, "Filter updated",
@@ -213,22 +218,52 @@ sealed class MainForm : Form
         finally { busy = false; update.Enabled = true; }
     }
 
+    void SetTabs(List<string> names)
+    {
+        if (names.SequenceEqual(tabs.TabPages.Cast<TabPage>().Select(p => p.Text))) return;
+        var current = tabs.SelectedTab?.Text;
+        // The one grid moves between pages, so take it out before the old pages go.
+        grid.Parent = null;
+        empty.Parent = null;
+        tabs.TabPages.Clear();
+        foreach (var n in names) tabs.TabPages.Add(new TabPage(n) { UseVisualStyleBackColor = true });
+        tabs.SelectedIndex = Math.Max(0, names.IndexOf(current ?? ""));
+        MoveGrid();
+    }
+
+    void MoveGrid()
+    {
+        if (tabs.SelectedTab is not { } page) return;
+        page.Controls.Add(grid);
+        page.Controls.Add(empty);
+        search.PlaceholderText = page.Text == Categories.All ? "Search all items" : $"Search {page.Text}";
+    }
+
     void FillGrid()
     {
-        if (last is null) return;
+        if (last is null || tabs.SelectedTab is null) return;
+        var tab = tabs.SelectedTab.Text;
         var q = search.Text.Trim();
-        var rows = last.Items.Where(i => i.Price > 0 && (q == "" ||
-                i.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || i.BaseType.Contains(q, StringComparison.OrdinalIgnoreCase)))
-            .OrderByDescending(i => i.Price).Select(i =>
-            {
-                var row = new DataGridViewRow();
-                row.CreateCells(grid, i.Name, i.IsUnique ? i.BaseType : "", i.Category, i.Price / last.DivinePrice, i.Price, i.Listings);
-                return row;
-            }).ToArray();
+        var found = last.Items.Where(i => i.Price > 0 && (q == "" ||
+            i.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || i.BaseType.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList();
+        var shown = tab == Categories.All ? found : found.Where(i => Categories.Tab(i.Category) == tab).ToList();
+
+        var rows = shown.OrderByDescending(i => i.Price).Select(i =>
+        {
+            var row = new DataGridViewRow();
+            row.CreateCells(grid, i.Name, i.IsUnique ? i.BaseType : "", Categories.Label(i.Category), i.Price / last.DivinePrice, i.Price, i.Listings);
+            return row;
+        }).ToArray();
         grid.Rows.Clear();
+        grid.Columns["Base"].Visible = shown.Count == 0 || shown.Any(i => i.IsUnique);
         grid.Rows.AddRange(rows);
         if (rows.Length > 0) grid.FirstDisplayedScrollingRowIndex = 0;
         grid.ClearSelection();
+
+        empty.Visible = rows.Length == 0;
+        empty.Text = q == "" ? "No prices here yet."
+            : found.Count == 0 ? $"Nothing matches \"{q}\"."
+            : $"Nothing here matches \"{q}\", but other tabs do: {string.Join(", ", found.Select(i => Categories.Tab(i.Category)).Distinct())}.";
     }
 
     protected override void Dispose(bool disposing)
