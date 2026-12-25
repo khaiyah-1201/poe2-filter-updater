@@ -17,6 +17,8 @@ sealed class MainForm : Form
     readonly NumericUpDown interval = new() { Minimum = 30, Maximum = 1440, Increment = 30, Width = 70 };
     readonly ComboBox rares = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
     readonly ComboBox look = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
+    readonly Button editStyles = new() { Text = "Edit styles...", AutoSize = true };
+    readonly Label editedCount = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
     readonly ComboBox orb = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     readonly Label rareHelp = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
     readonly CheckBox startup = new() { Text = "Start with Windows", AutoSize = true };
@@ -62,7 +64,10 @@ sealed class MainForm : Form
         prices.Controls.Add(orb);
         Row("Build on filter", baseFilter, prices);
         Row("Rare strictness", rares, rareHelp);
-        Row("Highlight style", look, new Label { Text = "Colours of the market highlights.", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText });
+        var styles = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false };
+        styles.Controls.Add(editStyles);
+        styles.Controls.Add(editedCount);
+        Row("Highlight style", look, styles);
         Row("Update every (minutes)", interval, update);
         options.Controls.Add(new Label { Text = "Prices", AutoSize = true, Anchor = AnchorStyles.Left });
         options.Controls.Add(search);
@@ -135,10 +140,12 @@ sealed class MainForm : Form
         search.TextChanged += (_, _) => FillGrid();
         tabs.SelectedIndexChanged += (_, _) => { MoveGrid(); FillGrid(); };
         update.Click += async (_, _) => await RunUpdate();
+        editStyles.Click += async (_, _) => await EditStyles();
         timer.Tick += async (_, _) => await RunUpdate();
         timer.Interval = settings.IntervalMinutes * 60_000;
         timer.Start();
         ShowRareHelp();
+        ShowEditedCount();
         loading = false;
 
         // Runs even when the window never opens (started in the tray).
@@ -184,6 +191,36 @@ sealed class MainForm : Form
         timer.Interval = settings.IntervalMinutes * 60_000;
         settings.Save();
         status.Text = "Settings saved. Press Update now to apply them.";
+    }
+
+    void ShowEditedCount()
+    {
+        var n = settings.Styles.Count(p => p.Value is { IsValid: true });
+        editedCount.Text = n == 0 ? "" : n == 1 ? "1 label edited" : $"{n} labels edited";
+    }
+
+    async Task EditStyles()
+    {
+        editStyles.Enabled = false;
+        try
+        {
+            var style = Highlights.Create(settings.Highlight, await new Updater(client).BaseFilter(settings));
+            using var editor = new StyleEditor(settings, style);
+            if (editor.ShowDialog(this) != DialogResult.OK) return;
+            settings.Styles = editor.Result;
+            settings.Save();
+            ShowEditedCount();
+        }
+        catch (Exception e)
+        {
+            Log.Add("Could not edit styles: " + e.Message);
+            status.Text = "Could not edit styles. " + e.Message;
+            return;
+        }
+        finally { editStyles.Enabled = true; }
+        // An update already running may have read the old styles.
+        while (busy) await Task.Delay(200);
+        await RunUpdate();
     }
 
     void ShowRareHelp()

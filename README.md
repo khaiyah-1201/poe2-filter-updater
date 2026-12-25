@@ -57,6 +57,9 @@ Install the [.NET SDK](https://dotnet.microsoft.com/download) (7 or later) and r
 for its own value tiers, so the market highlights blend in with any style, dark mode included. **Dark** puts
 every tier on a dark background. **Bright** uses filled, high-contrast labels.
 
+**Edit styles...** changes the colours, text size, sound, beam and map icon of each value tier, with a live
+preview. Labels you edit keep your look; the others keep following the chosen style.
+
 ## Limits
 
 - **Rares have no market price here.** A rare's value comes from its mods, and filters cannot see

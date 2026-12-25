@@ -41,3 +41,54 @@ public class HighlightTests
         Assert.DoesNotContain("SetBackgroundColor", market);
     }
 }
+
+public class EditedStyleTests
+{
+    static readonly LabelStyle Mine = new(30, "1 1 1 255", "2 2 2 255", null, "7 150", "Cyan Temp", "2 Pink Kite");
+
+    [Fact]
+    public void AnEditedLabelReplacesOnlyThatLabel()
+    {
+        var dark = Highlights.Create(HighlightStyle.Dark, "");
+        var h = dark.With(new Dictionary<string, LabelStyle> { ["A item"] = Mine });
+        Assert.Equal(Mine, h.For(Tier.A, unique: false));
+        Assert.Equal(dark.For(Tier.A, true), h.For(Tier.A, unique: true));
+        Assert.Equal(dark.For(Tier.B, false), h.For(Tier.B, unique: false));
+    }
+
+    [Theory]
+    [InlineData("300 0 0 255", "1 300", "Red", "0 Red Star", 40)]
+    [InlineData("1 2 3\n4", "1 300", "Red", "0 Red Star", 40)]
+    [InlineData("1 2 3", "17 300", "Red", "0 Red Star", 40)]
+    [InlineData("1 2 3", "1 301", "Red", "0 Red Star", 40)]
+    [InlineData("1 2 3", "1 300", "Red Forever", "0 Red Star", 40)]
+    [InlineData("1 2 3", "1 300", "Red", "3 Red Star", 40)]
+    [InlineData("1 2 3", "1 300", "Red", "0 Red Star", 46)]
+    [InlineData(null, "1 300", "Red", "0 Red Star", 40)]
+    public void ValuesTheGameWouldRejectAreIgnored(string? text, string sound, string effect, string icon, int font)
+    {
+        var bad = new LabelStyle(font, text!, "1 2 3", null, sound, effect, icon);
+        Assert.False(bad.IsValid);
+        var dark = Highlights.Create(HighlightStyle.Dark, "");
+        Assert.Equal(dark.For(Tier.S, true), dark.With(new Dictionary<string, LabelStyle> { ["S unique"] = bad }).For(Tier.S, true));
+    }
+
+    [Fact]
+    public void BuiltInStylesAreValid()
+    {
+        foreach (var style in new[] { HighlightStyle.Dark, HighlightStyle.Bright })
+            foreach (var t in Highlights.Tiers)
+                foreach (var u in new[] { true, false })
+                    Assert.True(Highlights.Create(style, "").For(t, u).IsValid);
+    }
+
+    [Fact]
+    public void EditedStylesReachTheFilterAndSurviveSaving()
+    {
+        var saved = System.Text.Json.JsonSerializer.Serialize(new Settings { Styles = { ["A item"] = Mine } });
+        var s = System.Text.Json.JsonSerializer.Deserialize<Settings>(saved)!;
+        Assert.Equal(Mine, s.Styles["A item"]);
+        var text = FilterWriter.Write(new[] { new Rule(Tier.A, "Divine Orb", false, null, 100, false, "") }, 100, s, "");
+        Assert.Contains("\tSetFontSize 30\n\tSetTextColor 1 1 1 255\n\tSetBorderColor 2 2 2 255\n\tPlayAlertSound 7 150\n\tPlayEffect Cyan Temp\n\tMinimapIcon 2 Pink Kite\n", text);
+    }
+}

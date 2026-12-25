@@ -14,6 +14,8 @@ public sealed class Settings
     public int? RareStrictness { get; set; }
     /// <summary>Look of the market highlights.</summary>
     public HighlightStyle Highlight { get; set; }
+    /// <summary>Labels edited by the user, by Highlights.Key. They replace that label of the highlight style.</summary>
+    public Dictionary<string, LabelStyle> Styles { get; set; } = new();
     /// <summary>Show prices in Chaos Orbs instead of Exalted Orbs. Display only: tiers are measured in Divine Orbs.</summary>
     public bool ShowChaos { get; set; }
     /// <summary>Below this many listings a price is not trusted enough for the top tiers.</summary>
@@ -23,6 +25,8 @@ public sealed class Settings
     public double TierA { get; set; } = 1;
     public double TierB { get; set; } = 0.2;
     public double TierC { get; set; } = 0.03;
+
+    public double Floor(Tier tier) => tier switch { Tier.S => TierS, Tier.A => TierA, Tier.B => TierB, _ => TierC };
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -35,6 +39,7 @@ public sealed class Settings
         if (File.Exists(FilePath))
         {
             var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+            s.Styles ??= new();
             s.IntervalMinutes = Math.Clamp(s.IntervalMinutes, 30, 1440);
             if (s.RareStrictness is { } r && (r < 0 || r >= Poe2FilterUpdater.RareStrictness.Levels.Length)) s.RareStrictness = null;
             return s;

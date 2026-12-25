@@ -10,11 +10,11 @@ public static class FilterWriter
 
     public static string Write(IReadOnlyCollection<Rule> rules, double divine, Settings s, string baseFilter)
     {
-        var look = Highlights.Create(s.Highlight, baseFilter);
+        var look = Highlights.Create(s.Highlight, baseFilter).With(s.Styles);
         var b = new StringBuilder();
         b.Append("# Market rules: first match wins, so these sit above the base filter.\n\n");
 
-        foreach (var tier in new[] { Tier.S, Tier.A, Tier.B, Tier.C })
+        foreach (var tier in Highlights.Tiers)
         {
             var hits = rules.Where(r => r.Tier == tier).ToList();
             Block(b, $"Tier {tier} uniques", look.For(tier, unique: true), new[] { "Rarity Unique" }, hits.Where(r => r.Unique));
@@ -23,7 +23,7 @@ public static class FilterWriter
             Block(b, $"Tier {tier} items", look.For(tier, unique: false), Array.Empty<string>(), hits.Where(r => !r.Unique && r.GemLevel is null));
 
             // Stacks whose total value reaches this tier.
-            var floor = divine * tier switch { Tier.S => s.TierS, Tier.A => s.TierA, Tier.B => s.TierB, _ => s.TierC };
+            var floor = divine * s.Floor(tier);
             var stacks = rules.Where(r => r.Stacks && r.Tier > tier && r.Price < floor)
                 .Select(r => (Rule: r, Size: StackSizes.FirstOrDefault(n => n * r.Price >= floor))).Where(x => x.Size > 0);
             foreach (var g in stacks.GroupBy(x => x.Size).OrderByDescending(g => g.Key))

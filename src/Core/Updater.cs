@@ -35,18 +35,7 @@ public sealed class Updater
         if (File.Exists(output) && !GameFolder.IsOurs(output))
             throw new InvalidOperationException($"{output} was not made by this program, so it will not be overwritten.");
 
-        string baseText;
-        if (s.BaseFilter == "")
-        {
-            progress?.Report("Reading NeverSink's filter...");
-            baseText = await Daily("neversink.txt", client.OfficialFilter, ct);
-        }
-        else
-        {
-            if (!File.Exists(s.BaseFilter)) throw new InvalidOperationException($"Base filter not found: {s.BaseFilter}");
-            if (GameFolder.IsOurs(s.BaseFilter)) throw new InvalidOperationException("The base filter cannot be this program's own output.");
-            baseText = await File.ReadAllTextAsync(s.BaseFilter, ct);
-        }
+        var baseText = await BaseFilter(s, progress, ct);
         if (s.RareStrictness is { } level) baseText = RareStrictness.Apply(baseText, level);
 
         progress?.Report("Reading leagues...");
@@ -74,6 +63,19 @@ public sealed class Updater
             AtomicFile.Write(output, $"{FilterWriter.Marker}\n# League: {league.Name}. Updated {DateTime.Now:yyyy-MM-dd HH:mm}. Prices: poe2scout.com\n" + body);
 
         return new(league.Name, divine, items, rules, output, changed, TierChanges(league.Name, rules), skipped);
+    }
+
+    /// <summary>The text of the filter to build on.</summary>
+    public async Task<string> BaseFilter(Settings s, IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        if (s.BaseFilter == "")
+        {
+            progress?.Report("Reading NeverSink's filter...");
+            return await Daily("neversink.txt", client.OfficialFilter, ct);
+        }
+        if (!File.Exists(s.BaseFilter)) throw new InvalidOperationException($"Base filter not found: {s.BaseFilter}");
+        if (GameFolder.IsOurs(s.BaseFilter)) throw new InvalidOperationException("The base filter cannot be this program's own output.");
+        return await File.ReadAllTextAsync(s.BaseFilter, ct);
     }
 
     // These only change with game patches or filter releases, so one download a day is plenty.
