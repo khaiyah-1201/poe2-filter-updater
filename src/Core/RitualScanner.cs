@@ -13,11 +13,11 @@ public sealed record RitualGrid(double X, double Y, double Cell)
         if (x is > 0.8 and < 2.2 && y is > -1.7 and < -0.2) return RitualClick.Reroll;
         var outside = x < -1 || x > 13 || y < -3 || y > 12.5;
         var closeButton = x > 11.8 && y < -1.5;
-        return outside || closeButton ? RitualClick.Leave : RitualClick.Stay;
+        return outside ? RitualClick.Outside : closeButton ? RitualClick.Close : RitualClick.Stay;
     }
 }
 
-public enum RitualClick { Stay, Reroll, Leave }
+public enum RitualClick { Stay, Reroll, Close, Outside }
 
 /// <summary>An item picture to look for, and how many grid cells it covers.</summary>
 public sealed record ItemIcon(PricedItem Item, int W, int H, Pixels Image);
@@ -187,18 +187,19 @@ public sealed class RitualScanner
         return true;
     }
 
-    // Cells with an item are tinted blue; empty ones are nearly black.
+    // Cells with an item are tinted blue, less so when greyed out; empty ones are nearly black with no tint.
     static bool Filled(float[] small, int w, int c, int r)
     {
-        int blue = 0, bright = 0;
-        for (var y = 2; y < Size - 2; y++)
-            for (var x = 2; x < Size - 2; x++)
+        double blue = 0;
+        int bright = 0, n = 0;
+        for (var y = 4; y < Size - 4; y++)
+            for (var x = 4; x < Size - 4; x++, n++)
             {
                 var i = ((r * Size + y) * w + c * Size + x) * 3;
-                if (small[i + 2] > small[i] + 12 && small[i + 2] > small[i + 1] + 8) blue++;
-                if (Math.Max(small[i], small[i + 1]) > 45) bright++;
+                blue += small[i + 2] - (small[i] + small[i + 1]) / 2;
+                if (Math.Max(small[i], small[i + 1]) > 18) bright++;
             }
-        return blue + bright > (Size - 4) * (Size - 4) / 5;
+        return blue / n > 2.5 || bright > n / 5;
     }
 
     // The item over the cell's blue, the way the game shows it.
@@ -251,7 +252,7 @@ public sealed class RitualScanner
     static double Match(float[] small, int w, int left, int top, Template t, Look look) => look switch
     {
         Look.Plain => Correlate(small, w, left, top, t, 1, false),
-        Look.Dim => Math.Max(Correlate(small, w, left, top, t, 1, false), Correlate(small, w, left, top, t, 1, true)),
+        Look.Dim => new[] { 1, Frame }.Max(e => Math.Max(Correlate(small, w, left, top, t, e, false), Correlate(small, w, left, top, t, e, true))),
         Look.Framed => Correlate(small, w, left, top, t, Frame, false),
         _ => Correlate(small, w, left, top, t, Frame, true)
     };

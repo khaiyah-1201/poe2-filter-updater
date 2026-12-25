@@ -34,18 +34,19 @@ sealed class RitualOverlay : Form
     readonly System.Windows.Forms.Timer watch = new() { Interval = 250 };
     readonly HashSet<int> held = new();
     HashSet<int> openKeys = new();
-    // Rerolled items need a little longer to appear than the window does.
-    const int RerollExtra = 250;
-    int rescanKey, delay;
-    bool rescanOnReroll, rerolledAgain;
-    RitualGrid? rerolling;
+    int rescanKey, delay, rerollDelay;
+    bool rescanOnReroll;
+    // Where the window was last seen. Kept while the prices are hidden, so a reroll is still noticed.
+    RitualGrid? known;
+    // Set while a picture is being read: rerolled again, or the prices are no longer wanted.
+    bool again, cancelled;
     RitualScanner? scanner;
     RitualPrices? prices;
     IntPtr game;
     (RitualGrid Grid, List<RitualSpot> Spots)? result;
     string? message;
     DateTime hideAt;
-    bool scanning, listening;
+    bool scanning, listening, mouse;
 
     public RitualOverlay()
     {
@@ -72,9 +73,10 @@ sealed class RitualOverlay : Form
     }
 
     /// <summary>Starts listening for the keys, or changes them.</summary>
-    public void Start(HashSet<int> openKeys, int rescanKey, int delay, bool rescanOnReroll)
+    public void Start(HashSet<int> openKeys, int rescanKey, int delay, bool rescanOnReroll, int rerollDelay)
     {
-        (this.openKeys, this.rescanKey, this.delay, this.rescanOnReroll) = (openKeys, rescanKey, delay, rescanOnReroll);
+        (this.openKeys, this.rescanKey, this.delay, this.rescanOnReroll, this.rerollDelay) = (openKeys, rescanKey, delay, rescanOnReroll, rerollDelay);
+        ListenToMouse();
         if (!listening) listening = Listen(Keyboard, true);
     }
 
@@ -82,7 +84,7 @@ sealed class RitualOverlay : Form
     {
         if (listening) Listen(Keyboard, false);
         listening = false;
-        Cancel();
+        WindowClosed();
     }
 
     public void SetPrices(RitualScanner scanner, RitualPrices prices) => (this.scanner, this.prices) = (scanner, prices);
@@ -128,77 +130,92 @@ sealed class RitualOverlay : Form
 
     void KeyPressed(int key)
     {
-        if (key == rescanKey) _ = Scan(0, tellIfMissing: true);
+        if (key == rescanKey) _ = Run(0, tellIfMissing: true);
         else if (key is 16 or 17 or 18 or 119) return; // Shift, Ctrl, Alt and the usual screenshot key
-        // The game's key also closes the window, so with prices showing it only clears them.
-        else if (result is not null || rerolling is not null) Cancel();
-        else if (openKeys.Contains(key)) _ = Scan(delay, tellIfMissing: false);
+        else if (key == 27) WindowClosed();
+        // The game's key also closes the window, so with prices showing or on their way it only clears them.
+        else if (openKeys.Contains(key))
+        {
+            if (result is not null || scanning) WindowClosed();
+            else _ = Run(delay, tellIfMissing: false);
+        }
+        else if (result is not null) Dismiss();
     }
 
     // Clicks on items or the defer button keep the prices; rerolling or closing the window makes them wrong.
     void MouseClicked()
     {
-        if ((result?.Grid ?? rerolling) is not { } grid) return;
+        if (known is not { } grid || GetForegroundWindow() != game) return;
         Point at;
-        using (new RealPixels()) GetCursorPos(out at);
-        switch (grid.ClickAt(at.X - Left, at.Y - Top))
+        Rectangle area;
+        using (new RealPixels())
+        {
+            GetCursorPos(out at);
+            area = ClientArea(game);
+        }
+        switch (grid.ClickAt(at.X - area.X, at.Y - area.Y))
         {
             case RitualClick.Reroll when rescanOnReroll:
                 // Rerolled while still reading the last one: that picture is out of date.
-                if (scanning) rerolledAgain = true;
-                else _ = Rerolled(grid);
+                if (scanning) again = true;
+                else _ = Run(rerollDelay, tellIfMissing: false, afterReroll: true);
                 break;
-            case RitualClick.Reroll or RitualClick.Leave:
-                Cancel();
+            case RitualClick.Reroll:
+                Dismiss();
+                break;
+            case RitualClick.Close:
+                WindowClosed();
+                break;
+            case RitualClick.Outside:
+                Dismiss();
                 break;
         }
     }
 
-    async Task Rerolled(RitualGrid grid)
+    // One picture for the press, and one for each reroll clicked while it was being read.
+    async Task Run(int wait, bool tellIfMissing, bool afterReroll = false)
     {
-        rerolling = grid;
-        try
-        {
-            do
-            {
-                rerolledAgain = false;
-                await Scan(delay + RerollExtra, tellIfMissing: false);
-            } while (rerolledAgain);
-        }
-        finally
-        {
-            rerolling = null;
-            if (result is null) Listen(Mouse, false);
-        }
+        if (scanning) return;
+        await Scan(wait, tellIfMissing, afterReroll);
+        while (again) await Scan(rerollDelay, tellIfMissing: false, afterReroll: true);
     }
 
-    // Clears the prices, and drops a reroll that is still being read.
-    void Cancel()
+    // The Ritual window is gone, so there is nothing left to notice.
+    void WindowClosed()
     {
-        rerolledAgain = false;
-        rerolling = null;
+        known = null;
+        again = false;
+        cancelled = true;
         Dismiss();
+    }
+
+    // Clicks only matter while the window may be open.
+    void ListenToMouse()
+    {
+        var want = listening && (result is not null || rescanOnReroll && known is not null);
+        if (want == mouse) return;
+        Listen(Mouse, want);
+        mouse = want;
     }
 
     void Dismiss()
     {
         watch.Stop();
-        // Between rerolls the clicks still matter.
-        if (result is not null && rerolling is null) Listen(Mouse, false);
         result = null;
         message = null;
+        ListenToMouse();
         if (Visible) Hide();
     }
 
     // ----- one press, one picture -----
 
-    async Task Scan(int wait, bool tellIfMissing)
+    async Task Scan(int wait, bool tellIfMissing, bool afterReroll)
     {
-        if (scanning) return;
+        again = cancelled = false;
         var window = GetForegroundWindow();
         if (!IsGame(window)) return;
         scanning = true;
-        var reroll = rerolling is not null;
+        var kind = afterReroll ? "reroll" : "key";
         try
         {
             var showing = Visible;
@@ -206,24 +223,35 @@ sealed class RitualOverlay : Form
             game = window;
             // Gives the window time to open, and our own prices time to leave the screen.
             await Task.Delay(showing ? Math.Max(wait, 80) : wait);
-            if (GetForegroundWindow() != window) return;
+            if (GetForegroundWindow() != window || cancelled || again) return;
             if (scanner is not { } s || prices is null)
             {
                 if (tellIfMissing) ShowMessage("Prices are still loading. Try again in a moment.");
                 return;
             }
             if (TakePicture(window) is not { } p) return;
-            var found = await Task.Run(() => RitualScanner.FindGrid(p) is { } g ? (g.Grid, s.Read(p, g.Grid)) : ((RitualGrid, List<RitualSpot>)?)null);
+            var last = afterReroll ? known : null;
+            var found = await Task.Run(() =>
+            {
+                if (RitualScanner.FindGrid(p) is { } g) return (g.Grid, s.Read(p, g.Grid));
+                // A tooltip can hide the lines. The window does not move, so look where it was.
+                if (last is null) return ((RitualGrid, List<RitualSpot>)?)null;
+                var spots = s.Read(p, last).Where(x => x.Item is not null).ToList();
+                return spots.Count > 0 ? (last, spots) : null;
+            });
+            Log.Add($"Ritual scan ({kind}, {p.Width}x{p.Height}): " + (found is { } f ? $"{f.Item2.Count(x => x.Item is not null)} of {f.Item2.Count} named" : "no window found"));
             if (GetForegroundWindow() != window) return;
             if (found is null)
             {
+                known = null;
+                ListenToMouse();
                 if (tellIfMissing) ShowMessage("No Ritual window found.");
                 return;
             }
-            // Clicked again, or closed the window, while this was being read.
-            if (!listening || rerolledAgain || reroll && rerolling is null) return;
+            if (!listening || cancelled || again) return;
             result = found;
-            Listen(Mouse, true);
+            known = found.Value.Item1;
+            ListenToMouse();
             Display(TimeSpan.FromMinutes(3));
         }
         catch (Exception e) { Log.Add("Ritual overlay: " + e.Message); }

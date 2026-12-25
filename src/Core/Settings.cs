@@ -24,6 +24,8 @@ public sealed class Settings
     public int RitualKey { get; set; } = 0x78;
     /// <summary>Scan again after a click on the reroll button, one picture per click.</summary>
     public bool RitualRescanOnReroll { get; set; }
+    /// <summary>Seconds the new items get to appear after a click on reroll.</summary>
+    public double RitualRerollWait { get; set; } = 1.5;
     /// <summary>Milliseconds the Ritual window gets to open before the picture is taken.</summary>
     public int RitualDelay { get; set; } = 450;
     /// <summary>Show prices in Chaos Orbs instead of Exalted Orbs. Display only: tiers are measured in Divine Orbs.</summary>
@@ -50,6 +52,7 @@ public sealed class Settings
         {
             var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
             s.Styles ??= new();
+            s.RitualRerollWait = Math.Clamp(s.RitualRerollWait, 0.3, 5);
             s.RitualDelay = Math.Clamp(s.RitualDelay, 0, 3000);
             s.IntervalMinutes = Math.Clamp(s.IntervalMinutes, 30, 1440);
             if (s.RareStrictness is { } r && (r < 0 || r >= Poe2FilterUpdater.RareStrictness.Levels.Length)) s.RareStrictness = null;

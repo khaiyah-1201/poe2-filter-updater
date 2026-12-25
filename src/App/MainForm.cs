@@ -23,6 +23,7 @@ sealed class MainForm : Form
     readonly NumericUpDown ritualDefer = new() { Minimum = 0.01m, Maximum = 1000, DecimalPlaces = 2, Increment = 0.25m, Width = 75, AccessibleName = "Defer from this many Divine" };
     readonly ComboBox ritualKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 60, AccessibleName = "Rescan key" };
     readonly CheckBox ritualReroll = new() { Text = "Rescan when I click reroll", AutoSize = true, Anchor = AnchorStyles.Left };
+    readonly NumericUpDown ritualWait = new() { Minimum = 0.3m, Maximum = 5, DecimalPlaces = 1, Increment = 0.1m, Width = 60, AccessibleName = "Seconds to wait after a reroll" };
     readonly RitualOverlay overlay = new();
     readonly ComboBox orb = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     readonly Label rareHelp = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
@@ -79,7 +80,10 @@ sealed class MainForm : Form
         ritualOptions.Controls.Add(new Label { Text = "Rescan key", AutoSize = true, Anchor = AnchorStyles.Left });
         ritualOptions.Controls.Add(ritualKey);
         Row("Ritual overlay", ritual, ritualOptions);
-        Row("", ritualReroll, new Label { Text = "One picture per click, so no need for the rescan key.", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText });
+        var rerollOptions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0), Anchor = AnchorStyles.Left };
+        rerollOptions.Controls.Add(new Label { Text = "Wait after reroll (seconds)", AutoSize = true, Anchor = AnchorStyles.Left });
+        rerollOptions.Controls.Add(ritualWait);
+        Row("", ritualReroll, rerollOptions);
         Row("Update every (minutes)", interval, update);
         options.Controls.Add(new Label { Text = "Prices", AutoSize = true, Anchor = AnchorStyles.Left });
         options.Controls.Add(search);
@@ -126,6 +130,7 @@ sealed class MainForm : Form
         look.SelectedIndex = (int)settings.Highlight;
         ritual.Checked = settings.RitualOverlay;
         ritualReroll.Checked = settings.RitualRescanOnReroll;
+        ritualWait.Value = (decimal)settings.RitualRerollWait;
         ritualDefer.Value = (decimal)Math.Clamp(settings.RitualDefer, 0.01, 1000);
         foreach (var k in new[] { Keys.F5, Keys.F6, Keys.F7, Keys.F9, Keys.F10, Keys.F11, Keys.F12 }) ritualKey.Items.Add(k);
         if (!ritualKey.Items.Contains((Keys)settings.RitualKey)) ritualKey.Items.Add((Keys)settings.RitualKey);
@@ -155,6 +160,7 @@ sealed class MainForm : Form
             FillGrid();
         };
         ritual.CheckedChanged += (_, _) => RitualChanged();
+        ritualWait.ValueChanged += (_, _) => RitualChanged();
         ritualReroll.CheckedChanged += (_, _) => RitualChanged();
         ritualDefer.ValueChanged += (_, _) => RitualChanged();
         ritualKey.SelectedIndexChanged += (_, _) => RitualChanged();
@@ -222,6 +228,7 @@ sealed class MainForm : Form
         // Only affects the overlay, so it applies at once and needs no update.
         settings.RitualOverlay = ritual.Checked;
         settings.RitualRescanOnReroll = ritualReroll.Checked;
+        settings.RitualRerollWait = (double)ritualWait.Value;
         settings.RitualDefer = (double)ritualDefer.Value;
         settings.RitualKey = (int)(Keys)ritualKey.SelectedItem!;
         settings.Save();
@@ -232,9 +239,9 @@ sealed class MainForm : Form
 
     void ApplyRitual()
     {
-        ritualDefer.Enabled = ritualKey.Enabled = ritualReroll.Enabled = ritual.Checked;
+        ritualDefer.Enabled = ritualKey.Enabled = ritualReroll.Enabled = ritualWait.Enabled = ritual.Checked;
         if (!ritual.Checked) { overlay.Stop(); return; }
-        overlay.Start(GameFolder.RitualKeys(), settings.RitualKey, settings.RitualDelay, settings.RitualRescanOnReroll);
+        overlay.Start(GameFolder.RitualKeys(), settings.RitualKey, settings.RitualDelay, settings.RitualRescanOnReroll, (int)(settings.RitualRerollWait * 1000));
     }
 
     RitualPrices? RitualPrices()
