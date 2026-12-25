@@ -48,6 +48,15 @@ public class FilterTests
     public void TabletNamesAreTranslatedToTheGamesOwn() =>
         Assert.Equal("Abyss Tablet", Assert.Single(Tiering.Build(new[] { Unique("X", "Abyss Precursor Tablet", 500) }, 100, S, new HashSet<string> { "Abyss Tablet" })).BaseType);
 
+    [Fact]
+    public void PricesCanBeShownInChaos()
+    {
+        UpdateResult With(params PricedItem[] items) => new("L", 300, items.ToList(), new(), "", false, 0, new());
+        Assert.Equal(("Chaos", 25), With(Currency("Chaos Orb", 25)).Unit(chaos: true));
+        Assert.Equal(("Exalted", 1), With(Currency("Chaos Orb", 25)).Unit(chaos: false));
+        Assert.Equal(("Exalted", 1), With(Currency("Chaos Orb", 0)).Unit(chaos: true));
+    }
+
     // ---- whole update against a fake price service
 
     sealed class Fake : HttpMessageHandler

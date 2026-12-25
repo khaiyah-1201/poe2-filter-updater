@@ -3,7 +3,14 @@ using System.Text.Json;
 namespace Poe2FilterUpdater;
 
 public sealed record UpdateResult(string League, double DivinePrice, List<PricedItem> Items, List<Rule> Rules,
-    string OutputPath, bool Changed, int TierChanges, List<string> Skipped);
+    string OutputPath, bool Changed, int TierChanges, List<string> Skipped)
+{
+    /// <summary>Chaos Orb price in Exalted Orbs, or 0 when nobody has priced it yet.</summary>
+    public double ChaosPrice => Items.FirstOrDefault(i => !i.IsUnique && i.Name == "Chaos Orb")?.Price ?? 0;
+
+    /// <summary>Prices arrive in Exalted Orbs; this is what to divide them by to show them in the chosen orb.</summary>
+    public (string Name, double Rate) Unit(bool chaos) => chaos && ChaosPrice > 0 ? ("Chaos", ChaosPrice) : ("Exalted", 1);
+}
 
 public sealed class Updater
 {

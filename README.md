@@ -17,6 +17,7 @@ for keeps your normal styling.
    and tools are not allowed to press it for you.
 
 The price list has a tab for each kind of item, and the search box looks in the open tab.
+**Show prices in** switches the list between Exalted and Chaos Orbs; the filter itself is not affected.
 Closing the window keeps the app running next to the clock. Right-click its icon to quit.
 `Poe2FilterUpdater.exe --once` does one update without a window.
 

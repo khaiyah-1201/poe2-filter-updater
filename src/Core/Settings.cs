@@ -12,6 +12,8 @@ public sealed class Settings
     public int IntervalMinutes { get; set; } = 60;
     /// <summary>Index into RareStrictness.Levels. Null leaves the base filter's rare rules as they are.</summary>
     public int? RareStrictness { get; set; }
+    /// <summary>Show prices in Chaos Orbs instead of Exalted Orbs. Display only: tiers are measured in Divine Orbs.</summary>
+    public bool ShowChaos { get; set; }
     /// <summary>Below this many listings a price is not trusted enough for the top tiers.</summary>
     public int MinListings { get; set; } = 5;
     // Minimum value of each tier, in Divine Orbs.

@@ -16,6 +16,7 @@ sealed class MainForm : Form
     readonly ComboBox baseFilter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
     readonly NumericUpDown interval = new() { Minimum = 30, Maximum = 1440, Increment = 30, Width = 70 };
     readonly ComboBox rares = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
+    readonly ComboBox orb = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     readonly Label rareHelp = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
     readonly CheckBox startup = new() { Text = "Start with Windows", AutoSize = true };
     readonly Button update = new() { Text = "Update now", AutoSize = true, Padding = new Padding(8, 2, 8, 2) };
@@ -35,6 +36,7 @@ sealed class MainForm : Form
     readonly bool startHidden;
     bool loading = true, busy, quitting;
     UpdateResult? last;
+    DateTime checkedAt;
 
     public MainForm(bool startHidden)
     {
@@ -54,7 +56,10 @@ sealed class MainForm : Form
             options.SetColumnSpan(extra, 2);
         }
         Row("League", league, startup);
-        Row("Build on filter", baseFilter, new Label());
+        var prices = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false };
+        prices.Controls.Add(new Label { Text = "Show prices in", AutoSize = true, Anchor = AnchorStyles.Left });
+        prices.Controls.Add(orb);
+        Row("Build on filter", baseFilter, prices);
         Row("Rare strictness", rares, rareHelp);
         Row("Update every (minutes)", interval, update);
         options.Controls.Add(new Label { Text = "Prices", AutoSize = true, Anchor = AnchorStyles.Left });
@@ -66,15 +71,14 @@ sealed class MainForm : Form
         grid.Columns.Add("Base", "Base type");
         grid.Columns.Add("Category", "Category");
         grid.Columns.Add("Divine", "Divine");
-        grid.Columns.Add("Exalted", "Exalted");
+        grid.Columns.Add("Orb", "Exalted");
         grid.Columns.Add("Listings", "Listings");
-        foreach (var c in new[] { "Divine", "Exalted", "Listings" })
+        foreach (var c in new[] { "Divine", "Orb", "Listings" })
         {
             grid.Columns[c].FillWeight = 45;
             grid.Columns[c].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
         }
         grid.Columns["Divine"].DefaultCellStyle.Format = "N2";
-        grid.Columns["Exalted"].DefaultCellStyle.Format = "N1";
         grid.Columns["Listings"].DefaultCellStyle.Format = "N0";
         grid.Columns["Category"].FillWeight = 60;
 
@@ -99,6 +103,8 @@ sealed class MainForm : Form
         interval.Value = settings.IntervalMinutes;
         rares.Items.Add(RaresFromFilter);
         rares.Items.AddRange(RareStrictness.Levels);
+        orb.Items.AddRange(new object[] { "Exalted Orbs", "Chaos Orbs" });
+        orb.SelectedIndex = settings.ShowChaos ? 1 : 0;
         rares.SelectedIndex = settings.RareStrictness + 1 ?? 0;
         using (var key = Registry.CurrentUser.OpenSubKey(RunKey)) startup.Checked = key?.GetValue(AppName) is not null;
         baseFilter.Items.Add(new FilterFile("", "NeverSink official, semi-strict (downloaded)"));
@@ -111,6 +117,14 @@ sealed class MainForm : Form
         league.SelectedIndexChanged += (_, _) => SaveSettings();
         baseFilter.SelectedIndexChanged += (_, _) => SaveSettings();
         interval.ValueChanged += (_, _) => SaveSettings();
+        orb.SelectedIndexChanged += (_, _) =>
+        {
+            // Only changes what is shown, so it applies at once and needs no update.
+            settings.ShowChaos = orb.SelectedIndex == 1;
+            settings.Save();
+            if (!busy) ShowRate();
+            FillGrid();
+        };
         rares.SelectedIndexChanged += (_, _) => SaveSettings();
         startup.CheckedChanged += (_, _) => SetStartup();
         search.TextChanged += (_, _) => FillGrid();
@@ -203,7 +217,8 @@ sealed class MainForm : Form
         {
             last = await new Updater(client).Run(settings, new Progress<string>(t => { if (busy) status.Text = t; }));
             Log.Add(Log.Describe(last));
-            status.Text = $"{last.League}, 1 Divine = {last.DivinePrice:N0} Exalted. Checked {DateTime.Now:HH:mm}.";
+            checkedAt = DateTime.Now;
+            ShowRate();
             SetTabs(Categories.Tabs(last.Items));
             FillGrid();
             if (last.Changed)
@@ -239,6 +254,14 @@ sealed class MainForm : Form
         search.PlaceholderText = page.Text == Categories.All ? "Search all items" : $"Search {page.Text}";
     }
 
+    void ShowRate()
+    {
+        if (last is null) return;
+        var (name, rate) = last.Unit(settings.ShowChaos);
+        status.Text = $"{last.League}, 1 Divine = {last.DivinePrice / rate:N0} {name}. Checked {checkedAt:HH:mm}." +
+            (settings.ShowChaos && name != "Chaos" ? " No Chaos Orb price yet." : "");
+    }
+
     void FillGrid()
     {
         if (last is null || tabs.SelectedTab is null) return;
@@ -248,10 +271,15 @@ sealed class MainForm : Form
             i.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || i.BaseType.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList();
         var shown = tab == Categories.All ? found : found.Where(i => Categories.Tab(i.Category) == tab).ToList();
 
+        var (orbName, rate) = last.Unit(settings.ShowChaos);
+        grid.Columns["Orb"].HeaderText = orbName;
+        // A Chaos Orb is worth many Exalted, so cheap items need the extra digit.
+        grid.Columns["Orb"].DefaultCellStyle.Format = orbName == "Chaos" ? "N2" : "N1";
+
         var rows = shown.OrderByDescending(i => i.Price).Select(i =>
         {
             var row = new DataGridViewRow();
-            row.CreateCells(grid, i.Name, i.IsUnique ? i.BaseType : "", Categories.Label(i.Category), i.Price / last.DivinePrice, i.Price, i.Listings);
+            row.CreateCells(grid, i.Name, i.IsUnique ? i.BaseType : "", Categories.Label(i.Category), i.Price / last.DivinePrice, i.Price / rate, i.Listings);
             return row;
         }).ToArray();
         grid.Rows.Clear();
