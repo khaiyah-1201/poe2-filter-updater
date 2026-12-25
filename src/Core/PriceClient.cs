@@ -102,7 +102,8 @@ public sealed class PriceClient
                         items.Add(new(
                             unique ? i.GetProperty("Name").GetString()! : text,
                             unique ? i.GetProperty("Type").GetString()! : text,
-                            category, unique, Number(i, "CurrentPrice"), (int)Number(i, "CurrentQuantity")));
+                            category, unique, Number(i, "CurrentPrice"), (int)Number(i, "CurrentQuantity"),
+                            i.TryGetProperty("IconUrl", out var icon) ? icon.GetString() : null));
                     }
                 } while (++page <= pages);
             }
@@ -120,6 +121,8 @@ public sealed class PriceClient
 
     /// <summary>NeverSink's official semi-strict filter, for people without a filter of their own.</summary>
     public Task<string> OfficialFilter(CancellationToken ct = default) => GetText(NeverSink, ct);
+
+    public Task<byte[]> Icon(string url, CancellationToken ct = default) => http.GetByteArrayAsync(url, ct);
 
     // The API documents its numbers as "number or string".
     static double Number(JsonElement e, string name)

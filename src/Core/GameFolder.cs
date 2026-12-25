@@ -28,12 +28,22 @@ public static class GameFolder
         return found;
     }
 
+    static string Config => System.IO.Path.Combine(Root, "poe2_production_Config.ini");
+
+    /// <summary>The keys that open the Ritual window in game, as virtual key codes, from the game's config (read only).</summary>
+    public static HashSet<int> RitualKeys() => File.Exists(Config) ? RitualKeys(File.ReadLines(Config)) : new();
+
+    public static HashSet<int> RitualKeys(IEnumerable<string> config) => config
+        .Where(l => l.StartsWith("ritual_rewards_window=") || l.StartsWith("generic_league_key="))
+        // A second number stands for Ctrl, Shift or Alt.
+        .Select(l => int.TryParse(l.Split('=')[1].Trim().Split(' ')[0], out var k) ? k : 0)
+        .Where(k => k is > 0 and < 256).ToHashSet();
+
     /// <summary>The filter selected in game, from the game's own config file (read only).</summary>
     public static string? ActiveFilter()
     {
-        var config = System.IO.Path.Combine(Root, "poe2_production_Config.ini");
-        if (!File.Exists(config)) return null;
-        var name = File.ReadLines(config).LastOrDefault(l => l.StartsWith("item_filter="))?[12..].Trim();
+        if (!File.Exists(Config)) return null;
+        var name = File.ReadLines(Config).LastOrDefault(l => l.StartsWith("item_filter="))?[12..].Trim();
         if (string.IsNullOrEmpty(name)) return null;
         return Filters().FirstOrDefault(f =>
             string.Equals(System.IO.Path.GetFileName(f.Path), name, StringComparison.OrdinalIgnoreCase) ||

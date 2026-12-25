@@ -19,6 +19,10 @@ sealed class MainForm : Form
     readonly ComboBox look = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
     readonly Button editStyles = new() { Text = "Edit styles...", AutoSize = true };
     readonly Label editedCount = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
+    readonly CheckBox ritual = new() { Text = "Show what to defer", AutoSize = true, Anchor = AnchorStyles.Left };
+    readonly NumericUpDown ritualDefer = new() { Minimum = 0.01m, Maximum = 1000, DecimalPlaces = 2, Increment = 0.25m, Width = 75, AccessibleName = "Defer from this many Divine" };
+    readonly ComboBox ritualKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 60, AccessibleName = "Rescan key" };
+    readonly RitualOverlay overlay = new();
     readonly ComboBox orb = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     readonly Label rareHelp = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
     readonly CheckBox startup = new() { Text = "Start with Windows", AutoSize = true };
@@ -45,7 +49,7 @@ sealed class MainForm : Form
     {
         this.startHidden = startHidden;
         Text = "POE2 Filter Updater";
-        ClientSize = new Size(900, 620);
+        ClientSize = new Size(900, 660);
         MinimumSize = new Size(700, 420);
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 9.5f);
@@ -68,6 +72,12 @@ sealed class MainForm : Form
         styles.Controls.Add(editStyles);
         styles.Controls.Add(editedCount);
         Row("Highlight style", look, styles);
+        var ritualOptions = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false };
+        ritualOptions.Controls.Add(new Label { Text = "Worth from (Divine)", AutoSize = true, Anchor = AnchorStyles.Left });
+        ritualOptions.Controls.Add(ritualDefer);
+        ritualOptions.Controls.Add(new Label { Text = "Rescan key", AutoSize = true, Anchor = AnchorStyles.Left });
+        ritualOptions.Controls.Add(ritualKey);
+        Row("Ritual overlay", ritual, ritualOptions);
         Row("Update every (minutes)", interval, update);
         options.Controls.Add(new Label { Text = "Prices", AutoSize = true, Anchor = AnchorStyles.Left });
         options.Controls.Add(search);
@@ -112,6 +122,11 @@ sealed class MainForm : Form
         rares.Items.AddRange(RareStrictness.Levels);
         look.Items.AddRange(new object[] { "Match my filter", "Dark", "Bright" });
         look.SelectedIndex = (int)settings.Highlight;
+        ritual.Checked = settings.RitualOverlay;
+        ritualDefer.Value = (decimal)Math.Clamp(settings.RitualDefer, 0.01, 1000);
+        foreach (var k in new[] { Keys.F5, Keys.F6, Keys.F7, Keys.F9, Keys.F10, Keys.F11, Keys.F12 }) ritualKey.Items.Add(k);
+        if (!ritualKey.Items.Contains((Keys)settings.RitualKey)) ritualKey.Items.Add((Keys)settings.RitualKey);
+        ritualKey.SelectedItem = (Keys)settings.RitualKey;
         orb.Items.AddRange(new object[] { "Exalted Orbs", "Chaos Orbs" });
         orb.SelectedIndex = settings.ShowChaos ? 1 : 0;
         rares.SelectedIndex = settings.RareStrictness + 1 ?? 0;
@@ -133,8 +148,12 @@ sealed class MainForm : Form
             settings.ShowChaos = orb.SelectedIndex == 1;
             settings.Save();
             if (!busy) ShowRate();
+            if (RitualPrices() is { } p) overlay.SetPrices(p);
             FillGrid();
         };
+        ritual.CheckedChanged += (_, _) => RitualChanged();
+        ritualDefer.ValueChanged += (_, _) => RitualChanged();
+        ritualKey.SelectedIndexChanged += (_, _) => RitualChanged();
         rares.SelectedIndexChanged += (_, _) => SaveSettings();
         startup.CheckedChanged += (_, _) => SetStartup();
         search.TextChanged += (_, _) => FillGrid();
@@ -150,6 +169,7 @@ sealed class MainForm : Form
 
         // Runs even when the window never opens (started in the tray).
         _ = Handle;
+        ApplyRitual();
         BeginInvoke(async () => { await LoadLeagues(); await RunUpdate(); });
     }
 
@@ -191,6 +211,74 @@ sealed class MainForm : Form
         timer.Interval = settings.IntervalMinutes * 60_000;
         settings.Save();
         status.Text = "Settings saved. Press Update now to apply them.";
+    }
+
+    void RitualChanged()
+    {
+        // Only affects the overlay, so it applies at once and needs no update.
+        settings.RitualOverlay = ritual.Checked;
+        settings.RitualDefer = (double)ritualDefer.Value;
+        settings.RitualKey = (int)(Keys)ritualKey.SelectedItem!;
+        settings.Save();
+        if (RitualPrices() is { } p) overlay.SetPrices(p);
+        ApplyRitual();
+        if (ritual.Checked && !busy) _ = PrepareRitual();
+    }
+
+    void ApplyRitual()
+    {
+        ritualDefer.Enabled = ritualKey.Enabled = ritual.Checked;
+        if (!ritual.Checked) { overlay.Stop(); return; }
+        overlay.Start(GameFolder.RitualKeys(), settings.RitualKey, settings.RitualDelay);
+    }
+
+    RitualPrices? RitualPrices()
+    {
+        if (last is null) return null;
+        var (unit, rate) = last.Unit(settings.ShowChaos);
+        return new(last.DivinePrice, unit, rate, settings.RitualDefer, settings.MinListings);
+    }
+
+    bool preparing;
+
+    /// <summary>Gets the pictures the overlay compares with. The first time downloads them all, about 10 MB.</summary>
+    async Task PrepareRitual()
+    {
+        if (preparing || last is not { } prices) return;
+        preparing = true;
+        try
+        {
+            var icons = await new IconStore(client).Get(prices.Items, new Progress<string>(t => { if (preparing && !busy) status.Text = t; }));
+            var scanner = await Task.Run(() => new RitualScanner(icons.Select(ReadIcon).OfType<ItemIcon>().ToList()));
+            overlay.SetPrices(scanner, RitualPrices()!);
+            preparing = false;
+            if (busy) return;
+            ShowRate();
+            var keys = GameFolder.RitualKeys().Append(settings.RitualKey).Select(k => ((Keys)k).ToString());
+            status.Text += $"\nRitual overlay ready. Reads the screen once per {string.Join(" or ", keys)}.";
+        }
+        catch (Exception e)
+        {
+            Log.Add("Ritual overlay: " + e.Message);
+            status.Text = "The Ritual overlay is not ready. " + e.Message;
+        }
+        finally { preparing = false; }
+    }
+
+    static ItemIcon? ReadIcon((PricedItem Item, string File) x)
+    {
+        try
+        {
+            using var b = new Bitmap(x.File);
+            var (w, h) = IconStore.Cells(x.Item.IconUrl!);
+            return new(x.Item, w, h, RitualOverlay.ToPixels(b));
+        }
+        catch (ArgumentException)
+        {
+            // Not a picture. Removing it makes the next update fetch it again.
+            File.Delete(x.File);
+            return null;
+        }
     }
 
     void ShowEditedCount()
@@ -264,6 +352,7 @@ sealed class MainForm : Form
             ShowRate();
             SetTabs(Categories.Tabs(last.Items));
             FillGrid();
+            if (settings.RitualOverlay) _ = PrepareRitual();
             if (last.Changed)
                 tray.ShowBalloonTip(6000, "Filter updated",
                     $"{last.TierChanges} items changed value tier. In game: Options > Game > Item Filter, then press reload.", ToolTipIcon.Info);
@@ -339,7 +428,7 @@ sealed class MainForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { tray.Dispose(); timer.Dispose(); }
+        if (disposing) { overlay.Dispose(); tray.Dispose(); timer.Dispose(); }
         base.Dispose(disposing);
     }
 }

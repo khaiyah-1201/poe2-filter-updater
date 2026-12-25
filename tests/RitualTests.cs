@@ -1,0 +1,112 @@
+using System.Net;
+using System.Text;
+using Poe2FilterUpdater;
+using Xunit;
+
+public class RitualTests
+{
+    // Blotches of random colour, as different from each other as real items are.
+    static ItemIcon Icon(int seed, int w = 1, int h = 1)
+    {
+        var random = new Random(seed);
+        int pw = w * 48, ph = h * 48;
+        var colours = Enumerable.Range(0, w * 6 * h * 6).Select(_ => random.Next(4) == 0 ? 0 : (255 << 24) | random.Next(0x1000000)).ToArray();
+        var a = new int[pw * ph];
+        for (var y = 0; y < ph; y++) for (var x = 0; x < pw; x++) a[y * pw + x] = colours[y / 8 * (w * 6) + x / 8];
+        return new(new PricedItem($"Item {seed}", "", "ritual", false, seed, 10), w, h, new(pw, ph, a));
+    }
+
+    static Pixels Window(int height, double left, double top, int rows, params (ItemIcon Icon, int C, int R)[] items)
+    {
+        var width = height * 2;
+        var cell = height * 0.0488;
+        var a = new int[width * height];
+        var noise = new Random(1);
+        for (var i = 0; i < a.Length; i++) a[i] = (255 << 24) | (noise.Next(8, 14) * 0x010101);
+        void Set(double x, double y, int c) { if (x >= 0 && y >= 0 && x < width && y < height) a[(int)y * width + (int)x] = (255 << 24) | c; }
+        foreach (var (icon, c, r) in items)
+            for (var y = 0; y < icon.H * cell; y++)
+                for (var x = 0; x < icon.W * cell; x++)
+                {
+                    var p = icon.Image.Argb[Math.Min(icon.Image.Height - 1, (int)(y / cell * 48)) * icon.Image.Width + Math.Min(icon.Image.Width - 1, (int)(x / cell * 48))];
+                    Set(left + c * cell + x, top + r * cell + y, p >>> 24 == 0 ? 0x02021C : p & 0xFFFFFF);
+                }
+        for (var i = 0; i <= 12; i++) for (var y = 0; y < rows * cell; y++) Set(Math.Round(left + i * cell), top + y, 0x3A2A1C);
+        for (var i = 0; i <= rows; i++) for (var x = 0; x < 12 * cell; x++) Set(left + x, Math.Round(top + i * cell), 0x3A2A1C);
+        return new(width, height, a);
+    }
+
+    static readonly ItemIcon[] Known = Enumerable.Range(1, 30).Select(i => Icon(i)).Concat(new[] { Icon(40, 2, 2), Icon(41, 2, 2), Icon(42, 2, 4), Icon(43, 2, 1) }).ToArray();
+
+    [Theory]
+    [InlineData(720, 100, 60)]
+    [InlineData(901, 381, 220)]
+    [InlineData(1080, 900.4, 300.7)]
+    public void FindsAndReadsTheWindowAtAnySizeAndPlace(int height, double left, double top)
+    {
+        var p = Window(height, left, top, 10, (Known[4], 0, 0), (Known[9], 11, 9), (Known[30], 2, 1), (Known[32], 5, 3), (Icon(999), 8, 8));
+        var g = RitualScanner.FindGrid(p)!.Value.Grid;
+        Assert.InRange(g.X, left - 2, left + 2);
+        Assert.InRange(g.Y, top - 2, top + 2);
+        var spots = new RitualScanner(Known).Read(p, g).ToDictionary(s => (s.Column, s.Row), s => s.Item?.Name);
+        Assert.Equal(new Dictionary<(int, int), string?> { [(0, 0)] = "Item 5", [(11, 9)] = "Item 10", [(2, 1)] = "Item 40", [(5, 3)] = "Item 42", [(8, 8)] = null }, spots);
+    }
+
+    [Fact]
+    public void OtherGridsAreNotTheRitualWindow()
+    {
+        Assert.Null(RitualScanner.FindGrid(Window(900, 100, 100, 5)));  // inventory
+        Assert.Null(RitualScanner.FindGrid(Window(900, 100, 100, 12))); // stash
+        Assert.Null(RitualScanner.FindGrid(new(1600, 900, new int[1600 * 900])));
+    }
+
+    [Fact]
+    public void ReadsTheRitualKeysFromTheGameConfig()
+    {
+        var keys = GameFolder.RitualKeys(new[] { "[ACTION_KEYS]", "generic_league_key=86", "ritual_rewards_window=0", "open_map=9", "[WASD_ACTION_KEYS]", "ritual_rewards_window=85 2" });
+        Assert.Equal(new HashSet<int> { 86, 85 }, keys);
+    }
+
+    [Fact]
+    public void ReadsTheItemSizeFromThePictureAddress()
+    {
+        static string Url(string json) => "https://web.poecdn.com/gen/image/" + Convert.ToBase64String(Encoding.UTF8.GetBytes(json)).TrimEnd('=').Replace('+', '-').Replace('/', '_') + "/abc/X.png";
+        Assert.Equal((2, 3), IconStore.Cells(Url("[25,14,{\"f\":\"2DItems/X\",\"w\":2,\"h\":3,\"scale\":1}]")));
+        Assert.Equal((1, 1), IconStore.Cells(Url("[25,14,{\"f\":\"2DItems/X\",\"scale\":1}]")));
+        Assert.Equal((1, 1), IconStore.Cells("https://web.poecdn.com/other.png"));
+    }
+
+    sealed class Counting : HttpMessageHandler
+    {
+        public List<string> Asked = new();
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        {
+            lock (Asked) Asked.Add(r.RequestUri!.ToString());
+            return Task.FromResult(r.RequestUri.ToString().Contains("bad") ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[] { 1 }) });
+        }
+    }
+
+    [Fact]
+    public async Task PicturesAreDownloadedOnceAndOnlyFromTheGamesSite()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            var web = new Counting();
+            var store = new IconStore(new PriceClient(web), folder);
+            PricedItem Item(string name, string category, bool unique, string url) => new(name, name, category, unique, 5, 9, url);
+            var items = new[]
+            {
+                Item("omen", "ritual", false, "https://web.poecdn.com/a.png"), Item("unique", "weapon", true, "https://web.poecdn.com/b.png"),
+                Item("missing", "ritual", false, "https://web.poecdn.com/bad.png"), Item("elsewhere", "ritual", false, "https://example.com/c.png"),
+                Item("rune", "runes", false, "https://web.poecdn.com/d.png")
+            };
+            Assert.Equal(new[] { "omen", "unique" }, (await store.Get(items)).Select(x => x.Item.Name));
+            Assert.Equal(3, web.Asked.Count);
+            await store.Get(items.Take(2));
+            Assert.Equal(3, web.Asked.Count);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+}

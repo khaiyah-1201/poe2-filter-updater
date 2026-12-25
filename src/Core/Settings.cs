@@ -16,6 +16,14 @@ public sealed class Settings
     public HighlightStyle Highlight { get; set; }
     /// <summary>Labels edited by the user, by Highlights.Key. They replace that label of the highlight style.</summary>
     public Dictionary<string, LabelStyle> Styles { get; set; } = new();
+    /// <summary>Price the Ritual window. Off until the user turns it on, because it reads the screen.</summary>
+    public bool RitualOverlay { get; set; }
+    /// <summary>Mark items worth at least this many Divine Orbs as ones to defer.</summary>
+    public double RitualDefer { get; set; } = 1;
+    /// <summary>Virtual key code that scans again, for example after a reroll. F9 by default.</summary>
+    public int RitualKey { get; set; } = 0x78;
+    /// <summary>Milliseconds the Ritual window gets to open before the picture is taken.</summary>
+    public int RitualDelay { get; set; } = 450;
     /// <summary>Show prices in Chaos Orbs instead of Exalted Orbs. Display only: tiers are measured in Divine Orbs.</summary>
     public bool ShowChaos { get; set; }
     /// <summary>Below this many listings a price is not trusted enough for the top tiers.</summary>
@@ -40,6 +48,7 @@ public sealed class Settings
         {
             var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
             s.Styles ??= new();
+            s.RitualDelay = Math.Clamp(s.RitualDelay, 0, 3000);
             s.IntervalMinutes = Math.Clamp(s.IntervalMinutes, 30, 1440);
             if (s.RareStrictness is { } r && (r < 0 || r >= Poe2FilterUpdater.RareStrictness.Levels.Length)) s.RareStrictness = null;
             return s;
