@@ -16,6 +16,7 @@ sealed class MainForm : Form
     readonly ComboBox baseFilter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
     readonly NumericUpDown interval = new() { Minimum = 30, Maximum = 1440, Increment = 30, Width = 70 };
     readonly ComboBox rares = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
+    readonly ComboBox look = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
     readonly ComboBox orb = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     readonly Label rareHelp = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
     readonly CheckBox startup = new() { Text = "Start with Windows", AutoSize = true };
@@ -61,6 +62,7 @@ sealed class MainForm : Form
         prices.Controls.Add(orb);
         Row("Build on filter", baseFilter, prices);
         Row("Rare strictness", rares, rareHelp);
+        Row("Highlight style", look, new Label { Text = "Colours of the market highlights.", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText });
         Row("Update every (minutes)", interval, update);
         options.Controls.Add(new Label { Text = "Prices", AutoSize = true, Anchor = AnchorStyles.Left });
         options.Controls.Add(search);
@@ -103,6 +105,8 @@ sealed class MainForm : Form
         interval.Value = settings.IntervalMinutes;
         rares.Items.Add(RaresFromFilter);
         rares.Items.AddRange(RareStrictness.Levels);
+        look.Items.AddRange(new object[] { "Match my filter", "Dark", "Bright" });
+        look.SelectedIndex = (int)settings.Highlight;
         orb.Items.AddRange(new object[] { "Exalted Orbs", "Chaos Orbs" });
         orb.SelectedIndex = settings.ShowChaos ? 1 : 0;
         rares.SelectedIndex = settings.RareStrictness + 1 ?? 0;
@@ -116,6 +120,7 @@ sealed class MainForm : Form
 
         league.SelectedIndexChanged += (_, _) => SaveSettings();
         baseFilter.SelectedIndexChanged += (_, _) => SaveSettings();
+        look.SelectedIndexChanged += (_, _) => SaveSettings();
         interval.ValueChanged += (_, _) => SaveSettings();
         orb.SelectedIndexChanged += (_, _) =>
         {
@@ -174,6 +179,7 @@ sealed class MainForm : Form
         if (baseFilter.SelectedItem is FilterFile f) settings.BaseFilter = f.Path;
         settings.RareStrictness = rares.SelectedIndex > 0 ? rares.SelectedIndex - 1 : null;
         ShowRareHelp();
+        settings.Highlight = (HighlightStyle)look.SelectedIndex;
         settings.IntervalMinutes = (int)interval.Value;
         timer.Interval = settings.IntervalMinutes * 60_000;
         settings.Save();

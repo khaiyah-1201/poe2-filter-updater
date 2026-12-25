@@ -51,6 +51,12 @@ NeverSink's official semi-strict one.
 Install the [.NET SDK](https://dotnet.microsoft.com/download) (7 or later) and run
 `dotnet run --project src/App -c Release`.
 
+## Highlight style
+
+**Match my filter** copies the colours, sounds, beams and icons your NeverSink or FilterBlade filter uses
+for its own value tiers, so the market highlights blend in with any style, dark mode included. **Dark** puts
+every tier on a dark background. **Bright** uses filled, high-contrast labels.
+
 ## Limits
 
 - **Rares have no market price here.** A rare's value comes from its mods, and filters cannot see
