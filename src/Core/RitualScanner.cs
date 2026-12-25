@@ -24,6 +24,9 @@ public sealed class RitualScanner
     const int Size = 20;
     const double MinScore = 0.80, MinLead = 0.03;
 
+    // Items carried over from an earlier Ritual get a frame and a badge; those out of reach also turn grey.
+    enum Look { Plain, Framed, Grey }
+
     sealed record Template(PricedItem Item, int W, int H, float[] Values);
     readonly List<Template> templates;
 
@@ -141,10 +144,11 @@ public sealed class RitualScanner
                     foreach (var size in templates.GroupBy(t => (t.W, t.H)))
                     {
                         if (!Free(filled, c, r, size.Key.W, size.Key.H)) continue;
+                        var look = LookOf(small, w, c, r, size.Key.W, size.Key.H);
                         var ranked = size
                             // A quick look picks the likely ones; only those are tried a little to each side.
-                            .Select(t => (S: Correlate(small, w, c * Size, r * Size, t), T: t)).OrderByDescending(x => x.S).Take(8)
-                            .Select(x => (S: Compare(small, w, c, r, x.T), x.T)).OrderByDescending(x => x.S).Take(2).ToList();
+                            .Select(t => (S: Correlate(small, w, c * Size, r * Size, t, look), T: t)).OrderByDescending(x => x.S).Take(8)
+                            .Select(x => (S: Compare(small, w, c, r, x.T, look), x.T)).OrderByDescending(x => x.S).Take(2).ToList();
                         var lead = ranked.Count > 1 ? ranked[0].S - ranked[1].S : 1;
                         found.Add((ranked[0].S, lead, c, r, ranked[0].T));
                     }
@@ -222,25 +226,32 @@ public sealed class RitualScanner
     }
 
     // Correlation over all three colours: brightness may differ, shape and colour may not.
-    static double Compare(float[] small, int w, int c, int r, Template t)
+    static double Compare(float[] small, int w, int c, int r, Template t, Look look)
     {
         var best = -1.0;
         for (var dy = -1; dy <= 1; dy++)
-            for (var dx = -1; dx <= 1; dx++) best = Math.Max(best, Correlate(small, w, c * Size + dx, r * Size + dy, t));
+            for (var dx = -1; dx <= 1; dx++) best = Math.Max(best, Correlate(small, w, c * Size + dx, r * Size + dy, t, look));
         return best;
     }
 
-    static double Correlate(float[] small, int w, int left, int top, Template t)
+    static double Correlate(float[] small, int w, int left, int top, Template t, Look look)
     {
-        int tw = t.W * Size, th = t.H * Size, n = 0;
+        int tw = t.W * Size, th = t.H * Size, n = 0, edge = look == Look.Plain ? 1 : Frame;
         double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
-        for (var y = 1; y < th - 1; y++)
+        for (var y = edge; y < th - edge; y++)
         {
             if (top + y < 0 || top + y >= Rows * Size) continue;
-            for (var x = 1; x < tw - 1; x++)
+            for (var x = edge; x < tw - edge; x++)
             {
                 if (left + x < 0 || left + x >= w || Covered(x, y, tw, th)) continue;
                 int i = ((top + y) * w + left + x) * 3, j = (y * tw + x) * 3;
+                if (look == Look.Grey)
+                {
+                    double a = Light(small, i), b = Light(t.Values, j);
+                    sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b;
+                    n++;
+                    continue;
+                }
                 for (var k = 0; k < 3; k++)
                 {
                     double a = small[i + k], b = t.Values[j + k];
@@ -251,6 +262,35 @@ public sealed class RitualScanner
         }
         var d = (saa - sa * sa / n) * (sbb - sb * sb / n);
         return d <= 0 ? -1 : (sab - sa * sb / n) / Math.Sqrt(d);
+    }
+
+    // Pixels the frame takes up on each side.
+    const int Frame = 3;
+
+    static double Light(float[] v, int i) => 0.3 * v[i] + 0.59 * v[i + 1] + 0.11 * v[i + 2];
+
+    static Look LookOf(float[] small, int w, int c, int r, int cw, int ch)
+    {
+        int left = c * Size, top = r * Size, tw = cw * Size, th = ch * Size;
+        int At(int x, int y) => ((top + y) * w + left + x) * 3;
+        // The bottom side is not checked: the badge covers part of it.
+        bool Line(int length, Func<int, int, int> at)
+        {
+            var lit = 0;
+            for (var i = 2; i < length - 2; i++)
+                if (Enumerable.Range(0, Frame).Any(d => Math.Max(small[at(i, d)], small[at(i, d) + 1]) > 26)) lit++;
+            return lit >= (length - 4) * 0.9;
+        }
+        if (!Line(tw, (i, d) => At(i, d)) || !Line(th * 3 / 5, (i, d) => At(d, i)) || !Line(th * 3 / 5, (i, d) => At(tw - 1 - d, i))) return Look.Plain;
+
+        // The frame is gold or grey, and so is everything in it.
+        double colour = 0;
+        for (var i = 2; i < tw - 2; i++)
+        {
+            var best = Enumerable.Range(0, Frame).Select(d => At(i, d)).MaxBy(p => small[p] + small[p + 1]);
+            colour += (small[best] - small[best + 2]) / Math.Max(1, small[best]);
+        }
+        return colour / (tw - 4) > 0.25 ? Look.Framed : Look.Grey;
     }
 
     // The stack count, the orange corners of uniques and the deferred mark hide what is under them.

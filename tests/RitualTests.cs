@@ -52,6 +52,38 @@ public class RitualTests
         Assert.Equal(new Dictionary<(int, int), string?> { [(0, 0)] = "Item 5", [(11, 9)] = "Item 10", [(2, 1)] = "Item 40", [(5, 3)] = "Item 42", [(8, 8)] = null }, spots);
     }
 
+    // The way the game marks an item carried over from an earlier Ritual: a frame, a badge, and grey when out of reach.
+    static void Mark(Pixels p, double left, double top, double cell, ItemIcon icon, int c, int r, bool grey)
+    {
+        int x0 = (int)Math.Round(left + c * cell), y0 = (int)Math.Round(top + r * cell), w = (int)(icon.W * cell), h = (int)(icon.H * cell);
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var at = (y0 + y) * p.Width + x0 + x;
+                double edge = Math.Min(Math.Min(x, y), Math.Min(w - x, h - y)) / cell, bx = x / cell - icon.W + 0.22, by = y / cell - icon.H + 0.22;
+                if (edge > 0.03 && edge < 0.12 || bx * bx + by * by < 0.045) p.Argb[at] = (255 << 24) | (grey ? 0x48484C : 0xC89A48);
+                else if (grey && (p.Argb[at] & 0xFFFFFF) != 0x02021C)
+                {
+                    var v = p.Argb[at];
+                    var l = (int)((0.3 * (v >> 16 & 255) + 0.59 * (v >> 8 & 255) + 0.11 * (v & 255)) * 0.42);
+                    p.Argb[at] = (255 << 24) | (l * 0x010101);
+                }
+            }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReadsItemsWithAFrameAndBadge(bool grey)
+    {
+        const int height = 901;
+        var p = Window(height, 381, 220, 10, (Known[4], 0, 0), (Known[9], 1, 0), (Known[30], 4, 2));
+        Mark(p, 381, 220, height * 0.0488, Known[4], 0, 0, grey);
+        Mark(p, 381, 220, height * 0.0488, Known[30], 4, 2, grey);
+        var spots = new RitualScanner(Known).Read(p, RitualScanner.FindGrid(p)!.Value.Grid).OrderBy(s => s.Column).Select(s => s.Item?.Name);
+        Assert.Equal(new[] { "Item 5", "Item 10", "Item 40" }, spots);
+    }
+
     [Fact]
     public void OtherGridsAreNotTheRitualWindow()
     {
