@@ -22,6 +22,8 @@ public sealed class Settings
     public double RitualDefer { get; set; } = 1;
     /// <summary>Virtual key code that scans again, for example after a reroll. F9 by default.</summary>
     public int RitualKey { get; set; } = 0x78;
+    /// <summary>Scan again after a click on the reroll button, one picture per click.</summary>
+    public bool RitualRescanOnReroll { get; set; }
     /// <summary>Milliseconds the Ritual window gets to open before the picture is taken.</summary>
     public int RitualDelay { get; set; } = 450;
     /// <summary>Show prices in Chaos Orbs instead of Exalted Orbs. Display only: tiers are measured in Divine Orbs.</summary>

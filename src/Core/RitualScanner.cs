@@ -4,7 +4,20 @@ namespace Poe2FilterUpdater;
 public sealed record Pixels(int Width, int Height, int[] Argb);
 
 /// <summary>Where the 12 x 10 grid of the Ritual window is, in pixels of the picture.</summary>
-public sealed record RitualGrid(double X, double Y, double Cell);
+public sealed record RitualGrid(double X, double Y, double Cell)
+{
+    /// <summary>What a click at this point of the picture means for prices already shown.</summary>
+    public RitualClick ClickAt(double px, double py)
+    {
+        double x = (px - X) / Cell, y = (py - Y) / Cell;
+        if (x is > 0.8 and < 2.2 && y is > -1.7 and < -0.2) return RitualClick.Reroll;
+        var outside = x < -1 || x > 13 || y < -3 || y > 12.5;
+        var closeButton = x > 11.8 && y < -1.5;
+        return outside || closeButton ? RitualClick.Leave : RitualClick.Stay;
+    }
+}
+
+public enum RitualClick { Stay, Reroll, Leave }
 
 /// <summary>An item picture to look for, and how many grid cells it covers.</summary>
 public sealed record ItemIcon(PricedItem Item, int W, int H, Pixels Image);

@@ -65,9 +65,10 @@ preview. Labels you edit keep your look; the others keep following the chosen st
 Turn on **Show what to defer** and open the Ritual window with its in-game key (usually V).
 Uniques, omens and other Ritual items get a price, and those worth deferring a green frame. You choose from
 what value. Press the rescan key (F9) after a reroll, or if you opened the window with the mouse.
+With **Rescan when I click reroll** on, your click on the reroll button scans the new items by itself.
 
 The app finds the window by its grid, at any resolution, and compares the item pictures with the game's own.
-It takes one picture of the game window per key press, keeps it only in memory, and never sends anything to
+It takes one picture of the game window per key press or reroll click, keeps it only in memory, and never sends anything to
 the game. An item it does not recognise shows **?**. Prices ignore what an item costs in Tribute.
 The game must run windowed or borderless. The first time, about 10 MB of item pictures are downloaded.
 

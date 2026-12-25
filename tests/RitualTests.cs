@@ -85,6 +85,20 @@ public class RitualTests
         Assert.Equal(new[] { "Item 5", "Item 10", "Item 40" }, spots);
     }
 
+    // Places measured on two real screenshots of the window, 1850x898 and 1920x1080.
+    [Theory]
+    [InlineData(381, 220.1, 43.81, 447, 181, RitualClick.Reroll)]
+    [InlineData(381, 220.1, 43.81, 843, 181, RitualClick.Stay)]   // defer
+    [InlineData(381, 220.1, 43.81, 404, 330, RitualClick.Stay)]   // an item
+    [InlineData(381, 220.1, 43.81, 917, 128, RitualClick.Leave)]  // close
+    [InlineData(381, 220.1, 43.81, 1500, 600, RitualClick.Leave)] // the inventory
+    [InlineData(307, 267, 52.6, 388, 221, RitualClick.Reroll)]
+    [InlineData(307, 267, 52.6, 860, 221, RitualClick.Stay)]
+    [InlineData(307, 267, 52.6, 626, 883, RitualClick.Stay)]      // the defer item button
+    [InlineData(307, 267, 52.6, 948, 157, RitualClick.Leave)]
+    public void KnowsWhatAClickMeans(double x, double y, double cell, double atX, double atY, RitualClick expected) =>
+        Assert.Equal(expected, new RitualGrid(x, y, cell).ClickAt(atX, atY));
+
     [Fact]
     public void OtherGridsAreNotTheRitualWindow()
     {
