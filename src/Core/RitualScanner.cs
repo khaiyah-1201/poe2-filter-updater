@@ -249,20 +249,25 @@ public sealed class RitualScanner
     {
         int w = i.W * Size, h = i.H * Size;
         var v = new float[w * h * 3];
-        // Pictures fill their cells, whatever their own resolution.
-        double sx = (double)i.Image.Width / w, sy = (double)i.Image.Height / h;
+        // Pictures keep their shape and sit in the middle: a focus is square in 2x3 cells, a quarterstaff one cell wide in two.
+        var scale = Math.Max((double)i.Image.Width / w, (double)i.Image.Height / h);
+        double left = (w - i.Image.Width / scale) / 2, top = (h - i.Image.Height / scale) / 2;
         for (var y = 0; y < h; y++)
-            for (var x = 0; x < w; x++) Average(i.Image, x * sx, y * sy, sx, v, (y * w + x) * 3, CellColour, sy);
+            for (var x = 0; x < w; x++)
+            {
+                var at = (y * w + x) * 3;
+                CellColour.CopyTo(v, at);
+                Average(i.Image, (x - left) * scale, (y - top) * scale, scale, v, at, CellColour);
+            }
         return v;
     }
 
-    static void Average(Pixels p, double x, double y, double size, float[] to, int at, float[]? under, double sizeY = 0)
+    static void Average(Pixels p, double x, double y, double size, float[] to, int at, float[]? under)
     {
-        if (sizeY == 0) sizeY = size;
         double r = 0, g = 0, b = 0, sum = 0;
-        for (var yi = (int)Math.Floor(y); yi < y + sizeY; yi++)
+        for (var yi = (int)Math.Floor(y); yi < y + size; yi++)
         {
-            var hy = Math.Min(yi + 1, y + sizeY) - Math.Max(yi, y);
+            var hy = Math.Min(yi + 1, y + size) - Math.Max(yi, y);
             if (hy <= 0 || yi < 0 || yi >= p.Height) continue;
             for (var xi = (int)Math.Floor(x); xi < x + size; xi++)
             {

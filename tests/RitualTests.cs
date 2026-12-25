@@ -120,6 +120,24 @@ public class RitualTests
         Assert.InRange(RitualScanner.FindGrid(p)!.Value.Grid.X, left - 2, left + 2);
     }
 
+    // A focus: a square picture in the middle of 2x3 cells.
+    [Fact]
+    public void ReadsPicturesThatDoNotFillTheirCells()
+    {
+        const int height = 1080;
+        double cell = height * 0.0488, left = 300, top = 270;
+        var square = Known.First(i => i.W == 2 && i.H == 2);
+        var focus = new ItemIcon(square.Item with { Name = "Focus" }, 2, 3, square.Image);
+        var p = Window(height, left, top, 10, (focus with { H = 2 }, 4, 1));
+        // Moves the picture half a cell down, over the blue of all six cells.
+        int x0 = (int)(left + 4 * cell) + 2, y0 = (int)(top + cell) + 2, w = (int)(2 * cell) - 3, h = (int)(3 * cell) - 3, half = (int)Math.Round(cell / 2);
+        for (var y = h - 1; y >= 0; y--)
+            for (var x = 0; x < w; x++)
+                p.Argb[(y0 + y) * p.Width + x0 + x] = y >= half && y < half + (int)(2 * cell) - 3 ? p.Argb[(y0 + y - half) * p.Width + x0 + x] : unchecked((int)0xFF02021C);
+        var spots = new RitualScanner(Known.Append(focus)).Read(p, new(left, top, cell));
+        Assert.Equal(new[] { ("Focus", 4, 1) }, spots.Select(s => (s.Item?.Name ?? "?", s.Column, s.Row)));
+    }
+
     [Fact]
     public void OtherGridsAreNotTheRitualWindow()
     {
