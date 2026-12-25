@@ -53,7 +53,7 @@ public class RitualTests
     }
 
     // The way the game marks an item carried over from an earlier Ritual: a frame, a badge, and grey when out of reach.
-    static void Mark(Pixels p, double left, double top, double cell, ItemIcon icon, int c, int r, bool grey)
+    static void Mark(Pixels p, double left, double top, double cell, ItemIcon icon, int c, int r, bool grey, bool frame)
     {
         int x0 = (int)Math.Round(left + c * cell), y0 = (int)Math.Round(top + r * cell), w = (int)(icon.W * cell), h = (int)(icon.H * cell);
         for (var y = 0; y < h; y++)
@@ -61,7 +61,7 @@ public class RitualTests
             {
                 var at = (y0 + y) * p.Width + x0 + x;
                 double edge = Math.Min(Math.Min(x, y), Math.Min(w - x, h - y)) / cell, bx = x / cell - icon.W + 0.22, by = y / cell - icon.H + 0.22;
-                if (edge > 0.03 && edge < 0.12 || bx * bx + by * by < 0.045) p.Argb[at] = (255 << 24) | (grey ? 0x48484C : 0xC89A48);
+                if (frame && edge > 0.03 && edge < 0.12 || bx * bx + by * by < 0.045) p.Argb[at] = (255 << 24) | (grey ? 0x48484C : 0xC89A48);
                 else if (grey && (p.Argb[at] & 0xFFFFFF) != 0x02021C)
                 {
                     var v = p.Argb[at];
@@ -72,14 +72,15 @@ public class RitualTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ReadsItemsWithAFrameAndBadge(bool grey)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void ReadsItemsWithAFrameAndBadge(bool grey, bool frame)
     {
         const int height = 901;
         var p = Window(height, 381, 220, 10, (Known[4], 0, 0), (Known[9], 1, 0), (Known[30], 4, 2));
-        Mark(p, 381, 220, height * 0.0488, Known[4], 0, 0, grey);
-        Mark(p, 381, 220, height * 0.0488, Known[30], 4, 2, grey);
+        Mark(p, 381, 220, height * 0.0488, Known[4], 0, 0, grey, frame);
+        Mark(p, 381, 220, height * 0.0488, Known[30], 4, 2, grey, frame);
         var spots = new RitualScanner(Known).Read(p, RitualScanner.FindGrid(p)!.Value.Grid).OrderBy(s => s.Column).Select(s => s.Item?.Name);
         Assert.Equal(new[] { "Item 5", "Item 10", "Item 40" }, spots);
     }
