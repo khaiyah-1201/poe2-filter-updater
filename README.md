@@ -9,8 +9,10 @@ for keeps your normal styling.
 
 ## Use
 
-1. Install the [.NET SDK](https://dotnet.microsoft.com/download) (7 or later) and run
-   `dotnet run --project src/App -c Release`.
+1. Download `POE2-Filter-Updater-win-x64.zip` from the
+   [latest release](https://github.com/khaiyah-1201/poe2-filter-updater/releases/latest), unzip it and
+   run `Poe2FilterUpdater.exe`. Nothing else needs installing. The app is not signed, so Windows may
+   warn that the publisher is unknown.
 2. Choose your league and the filter to build on, then press **Update now**.
 3. In game, open Options > Game > Item Filter and select **MarketFilter**.
 4. After later updates press the reload button there. The game does not reload filters by itself,
@@ -43,6 +45,11 @@ The level is applied to the filter you build on, so its base ranks, styles and s
 Everything else keeps your filter's own strictness. "Same as my filter" changes nothing. The setting
 needs a filter made by NeverSink or FilterBlade; without a filter of your own, the app downloads
 NeverSink's official semi-strict one.
+
+## Build from source
+
+Install the [.NET SDK](https://dotnet.microsoft.com/download) (7 or later) and run
+`dotnet run --project src/App -c Release`.
 
 ## Limits
 
