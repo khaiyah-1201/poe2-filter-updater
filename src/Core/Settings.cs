@@ -6,11 +6,12 @@ public sealed class Settings
 {
     /// <summary>Empty means the current softcore challenge league.</summary>
     public string League { get; set; } = "";
-    /// <summary>Full path of the filter to build on. Empty means the small built-in one.</summary>
+    /// <summary>Full path of the filter to build on. Empty means NeverSink's official one, downloaded.</summary>
     public string BaseFilter { get; set; } = "";
     public string OutputName { get; set; } = "MarketFilter";
     public int IntervalMinutes { get; set; } = 60;
-    public bool HighlightRares { get; set; } = true;
+    /// <summary>Index into RareStrictness.Levels. Null leaves the base filter's rare rules as they are.</summary>
+    public int? RareStrictness { get; set; }
     /// <summary>Below this many listings a price is not trusted enough for the top tiers.</summary>
     public int MinListings { get; set; } = 5;
     // Minimum value of each tier, in Divine Orbs.
@@ -31,12 +32,11 @@ public sealed class Settings
         {
             var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
             s.IntervalMinutes = Math.Clamp(s.IntervalMinutes, 30, 1440);
+            if (s.RareStrictness is { } r && (r < 0 || r >= Poe2FilterUpdater.RareStrictness.Levels.Length)) s.RareStrictness = null;
             return s;
         }
-        // First run: build on the filter the game is using. That filter already
-        // has its own opinion about rares, so leave them to it.
-        var active = GameFolder.ActiveFilter();
-        var first = new Settings { BaseFilter = active ?? "", HighlightRares = active is null };
+        // First run: build on the filter the game is using.
+        var first = new Settings { BaseFilter = GameFolder.ActiveFilter() ?? "" };
         first.Save();
         return first;
     }

@@ -6,4 +6,5 @@
     <RootNamespace>Poe2FilterUpdater</RootNamespace>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
   </PropertyGroup>
+  <ItemGroup><EmbeddedResource Include="rare-rules.txt" LogicalName="rare-rules.txt" /></ItemGroup>
 </Project>

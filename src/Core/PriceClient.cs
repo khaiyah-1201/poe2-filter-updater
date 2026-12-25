@@ -10,6 +10,7 @@ public sealed class PriceClient
 {
     const string Api = "https://api.poe2scout.com/poe2/Leagues";
     const string BaseItems = "https://repoe-fork.github.io/poe2/base_items.min.json";
+    const string NeverSink = "https://raw.githubusercontent.com/NeverSinkDev/NeverSink-Filter-for-PoE2/main/NeverSink%27s%20filter%202%20-%202-SEMI-STRICT.filter";
     static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(250);
 
     readonly HttpClient http;
@@ -49,7 +50,9 @@ public sealed class PriceClient
         }
     };
 
-    async Task<JsonDocument> Get(string url, CancellationToken ct)
+    async Task<JsonDocument> Get(string url, CancellationToken ct) => JsonDocument.Parse(await GetText(url, ct));
+
+    async Task<string> GetText(string url, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -58,9 +61,9 @@ public sealed class PriceClient
                 using var r = await http.GetAsync(url, ct);
                 // Being told to slow down is never retried here; the next scheduled run is soon enough.
                 if (r.StatusCode == HttpStatusCode.TooManyRequests)
-                    throw new InvalidOperationException("The price service asked us to slow down. Will try again at the next update.");
+                    throw new InvalidOperationException("The server asked us to slow down. Will try again at the next update.");
                 r.EnsureSuccessStatusCode();
-                return JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));
+                return await r.Content.ReadAsStringAsync(ct);
             }
             catch (Exception e) when (attempt < 3 && !ct.IsCancellationRequested &&
                 (e is TaskCanceledException || e is HttpRequestException { StatusCode: null or >= HttpStatusCode.InternalServerError }))
@@ -114,6 +117,9 @@ public sealed class PriceClient
             .Select(p => p.Value.TryGetProperty("name", out var n) ? n.GetString() : null)
             .Where(n => !string.IsNullOrWhiteSpace(n)).ToHashSet()!;
     }
+
+    /// <summary>NeverSink's official semi-strict filter, for people without a filter of their own.</summary>
+    public Task<string> OfficialFilter(CancellationToken ct = default) => GetText(NeverSink, ct);
 
     // The API documents its numbers as "number or string".
     static double Number(JsonElement e, string name)

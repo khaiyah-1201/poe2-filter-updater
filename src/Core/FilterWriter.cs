@@ -15,11 +15,10 @@ public static class FilterWriter
         [Tier.B] = new(42, "0 0 0 255", "255 255 255 255", "240 160 40 255", "2 300", "Yellow", "1 Yellow Circle"),
         [Tier.C] = new(38, "0 0 0 255", "0 0 0 255", "215 195 130 255", null, null, "2 White Circle"),
     };
-    static readonly Style Rare = new(42, "0 240 190 255", "0 240 190 255", "20 20 0 255", "3 200", "Blue", "1 Blue Diamond");
 
     static readonly int[] StackSizes = { 2, 3, 5, 10, 20 };
 
-    public static string Write(IReadOnlyCollection<Rule> rules, double divine, Settings s, string? baseFilter)
+    public static string Write(IReadOnlyCollection<Rule> rules, double divine, Settings s, string baseFilter)
     {
         var b = new StringBuilder();
         b.Append("# Market rules: first match wins, so these sit above the base filter.\n\n");
@@ -40,18 +39,8 @@ public static class FilterWriter
                 Block(b, $"Tier {tier} stacks", Styles[tier], new[] { $"StackSize >= {g.Key}" }, g.Select(x => x.Rule));
         }
 
-        if (s.HighlightRares)
-        {
-            b.Append("# Rares: a filter cannot see their mods, so these are signs of quality, not prices.\n");
-            Styled(b, "Highest-tier unidentified rares", Rare, "Rarity Rare", "UnidentifiedItemTier >= 5");
-            Styled(b, "High-level rare jewellery", Rare with { Sound = null }, "Rarity Rare", "Class == \"Amulets\" \"Belts\" \"Rings\"", "ItemLevel >= 80");
-        }
-
-        if (baseFilter is not null)
-        {
-            b.Append("\n# ===== Base filter starts here =====\n\n");
-            b.Append(baseFilter.Replace("\r\n", "\n").TrimStart('\uFEFF'));
-        }
+        b.Append("\n# ===== Base filter starts here =====\n\n");
+        b.Append(baseFilter.Replace("\r\n", "\n").TrimStart('\uFEFF'));
         return b.ToString();
     }
 

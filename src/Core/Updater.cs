@@ -28,13 +28,19 @@ public sealed class Updater
         if (File.Exists(output) && !GameFolder.IsOurs(output))
             throw new InvalidOperationException($"{output} was not made by this program, so it will not be overwritten.");
 
-        string? baseText = null;
-        if (s.BaseFilter != "")
+        string baseText;
+        if (s.BaseFilter == "")
+        {
+            progress?.Report("Reading NeverSink's filter...");
+            baseText = await Daily("neversink.txt", client.OfficialFilter, ct);
+        }
+        else
         {
             if (!File.Exists(s.BaseFilter)) throw new InvalidOperationException($"Base filter not found: {s.BaseFilter}");
             if (GameFolder.IsOurs(s.BaseFilter)) throw new InvalidOperationException("The base filter cannot be this program's own output.");
             baseText = await File.ReadAllTextAsync(s.BaseFilter, ct);
         }
+        if (s.RareStrictness is { } level) baseText = RareStrictness.Apply(baseText, level);
 
         progress?.Report("Reading leagues...");
         var leagues = await client.Leagues(ct);
@@ -44,7 +50,7 @@ public sealed class Updater
         if (league.DivinePrice <= 0) throw new InvalidOperationException($"No Divine Orb price yet for {league.Name}.");
 
         progress?.Report("Reading item names...");
-        var known = await KnownNames(ct);
+        var known = (await Daily("item-names.txt", async t => string.Join('\n', await client.BaseNames(t)), ct)).Split('\n').ToHashSet();
         var items = await client.Prices(league.Name, progress, ct);
         if (!items.Any(i => i.Price > 0)) throw new InvalidOperationException($"No prices yet for {league.Name}.");
 
@@ -63,16 +69,16 @@ public sealed class Updater
         return new(league.Name, divine, items, rules, output, changed, TierChanges(league.Name, rules), skipped);
     }
 
-    // Item names only change with game patches, so one download a day is plenty.
-    async Task<HashSet<string>> KnownNames(CancellationToken ct)
+    // These only change with game patches or filter releases, so one download a day is plenty.
+    async Task<string> Daily(string file, Func<CancellationToken, Task<string>> download, CancellationToken ct)
     {
-        var path = Path.Combine(stateFolder, "item-names.txt");
+        var path = Path.Combine(stateFolder, file);
         if (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < TimeSpan.FromDays(1))
-            return (await File.ReadAllLinesAsync(path, ct)).ToHashSet();
-        var names = await client.BaseNames(ct);
+            return await File.ReadAllTextAsync(path, ct);
+        var text = await download(ct);
         Directory.CreateDirectory(stateFolder);
-        AtomicFile.Write(path, string.Join('\n', names));
-        return names;
+        AtomicFile.Write(path, text);
+        return text;
     }
 
     static string Body(string text) => string.Join('\n', text.Split('\n').Skip(2));

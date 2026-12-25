@@ -8,13 +8,15 @@ sealed class MainForm : Form
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string AppName = "Poe2FilterUpdater";
     const string AutoLeague = "Current league (automatic)";
+    const string RaresFromFilter = "Same as my filter";
 
     readonly Settings settings = Settings.Load();
     readonly PriceClient client = new();
     readonly ComboBox league = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
     readonly ComboBox baseFilter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
     readonly NumericUpDown interval = new() { Minimum = 30, Maximum = 1440, Increment = 30, Width = 70 };
-    readonly CheckBox rares = new() { Text = "Highlight promising rares", AutoSize = true };
+    readonly ComboBox rares = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
+    readonly Label rareHelp = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
     readonly CheckBox startup = new() { Text = "Start with Windows", AutoSize = true };
     readonly Button update = new() { Text = "Update now", AutoSize = true, Padding = new Padding(8, 2, 8, 2) };
     readonly TextBox search = new() { PlaceholderText = "Search items", Width = 220 };
@@ -49,8 +51,9 @@ sealed class MainForm : Form
             options.Controls.Add(extra);
             options.SetColumnSpan(extra, 2);
         }
-        Row("League", league, rares);
-        Row("Build on filter", baseFilter, startup);
+        Row("League", league, startup);
+        Row("Build on filter", baseFilter, new Label());
+        Row("Rare strictness", rares, rareHelp);
         Row("Update every (minutes)", interval, update);
         options.Controls.Add(new Label { Text = "Prices", AutoSize = true, Anchor = AnchorStyles.Left });
         options.Controls.Add(search);
@@ -91,9 +94,11 @@ sealed class MainForm : Form
         tray.DoubleClick += (_, _) => Open();
 
         interval.Value = settings.IntervalMinutes;
-        rares.Checked = settings.HighlightRares;
+        rares.Items.Add(RaresFromFilter);
+        rares.Items.AddRange(RareStrictness.Levels);
+        rares.SelectedIndex = settings.RareStrictness + 1 ?? 0;
         using (var key = Registry.CurrentUser.OpenSubKey(RunKey)) startup.Checked = key?.GetValue(AppName) is not null;
-        baseFilter.Items.Add(new FilterFile("", "None (small built-in filter)"));
+        baseFilter.Items.Add(new FilterFile("", "NeverSink official, semi-strict (downloaded)"));
         foreach (var f in GameFolder.Filters()) baseFilter.Items.Add(f);
         baseFilter.SelectedItem = baseFilter.Items.Cast<FilterFile>().FirstOrDefault(f => f.Path == settings.BaseFilter);
         league.Items.Add(AutoLeague);
@@ -103,13 +108,14 @@ sealed class MainForm : Form
         league.SelectedIndexChanged += (_, _) => SaveSettings();
         baseFilter.SelectedIndexChanged += (_, _) => SaveSettings();
         interval.ValueChanged += (_, _) => SaveSettings();
-        rares.CheckedChanged += (_, _) => SaveSettings();
+        rares.SelectedIndexChanged += (_, _) => SaveSettings();
         startup.CheckedChanged += (_, _) => SetStartup();
         search.TextChanged += (_, _) => FillGrid();
         update.Click += async (_, _) => await RunUpdate();
         timer.Tick += async (_, _) => await RunUpdate();
         timer.Interval = settings.IntervalMinutes * 60_000;
         timer.Start();
+        ShowRareHelp();
         loading = false;
 
         // Runs even when the window never opens (started in the tray).
@@ -148,11 +154,23 @@ sealed class MainForm : Form
         if (loading) return;
         settings.League = league.SelectedItem as string is { } l && l != AutoLeague ? l : "";
         if (baseFilter.SelectedItem is FilterFile f) settings.BaseFilter = f.Path;
-        settings.HighlightRares = rares.Checked;
+        settings.RareStrictness = rares.SelectedIndex > 0 ? rares.SelectedIndex - 1 : null;
+        ShowRareHelp();
         settings.IntervalMinutes = (int)interval.Value;
         timer.Interval = settings.IntervalMinutes * 60_000;
         settings.Save();
         status.Text = "Settings saved. Press Update now to apply them.";
+    }
+
+    void ShowRareHelp()
+    {
+        var file = (baseFilter.SelectedItem as FilterFile)?.Path;
+        var supported = string.IsNullOrEmpty(file) || (File.Exists(file) && RareStrictness.Supports(File.ReadLines(file)));
+        // Still selectable while a level is set, so it can be put back.
+        rares.Enabled = supported || rares.SelectedIndex > 0;
+        rareHelp.Text = !supported ? "Needs a NeverSink or FilterBlade filter."
+            : rares.SelectedIndex == 0 ? "Shows the rares your filter shows."
+            : "Lower levels show more rares, higher levels fewer.";
     }
 
     void SetStartup()

@@ -4,7 +4,7 @@ using Xunit;
 
 public class FilterTests
 {
-    static readonly Settings S = new() { HighlightRares = false };
+    static readonly Settings S = new() { BaseFilter = "" };
     static readonly HashSet<string> Known = new() { "Heavy Belt", "Ring", "Divine Orb", "Chaos Orb", "Uncut Skill Gem" };
     static PricedItem Unique(string name, string type, double price, int listings = 100) => new(name, type, "accessory", true, price, listings);
     static PricedItem Currency(string name, double price, int listings = 100, string category = "currency") => new(name, name, category, false, price, listings);
@@ -25,13 +25,13 @@ public class FilterTests
     {
         var rule = One(Currency("Uncut Skill Gem (Level 20)", 500, category: "uncutgems"));
         Assert.Equal(("Uncut Skill Gem", 20), (rule.BaseType, rule.GemLevel));
-        Assert.Contains("\tGemLevel 20\n\tBaseType == \"Uncut Skill Gem\"\n", FilterWriter.Write(new[] { rule }, 100, S, null));
+        Assert.Contains("\tGemLevel 20\n\tBaseType == \"Uncut Skill Gem\"\n", FilterWriter.Write(new[] { rule }, 100, S, ""));
     }
 
     [Fact]
     public void StacksAreRankedByTotalValue()
     {
-        var text = FilterWriter.Write(new[] { One(Currency("Chaos Orb", 1)) }, 100, S, null);
+        var text = FilterWriter.Write(new[] { One(Currency("Chaos Orb", 1)) }, 100, S, "");
         Assert.Contains("Show # Tier C stacks\n\tStackSize >= 3\n\tBaseType == \"Chaos Orb\"", text);
         Assert.Contains("Show # Tier B stacks\n\tStackSize >= 20\n", text);
         Assert.DoesNotContain("Show # Tier A", text);
@@ -59,6 +59,7 @@ public class FilterTests
             var u = r.RequestUri!.ToString();
             if (Fail && u.Contains("Currencies/")) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
             var json = u.EndsWith("/Leagues") ? """[{"Value":"HC Now","IsCurrent":true,"DivinePrice":5},{"Value":"Now","IsCurrent":true,"DivinePrice":101}]"""
+                : u.Contains("NeverSink") ? "Show\n\tRarity Rare\n"
                 : u.Contains("base_items") ? """{"a":{"name":"Heavy Belt"},"b":{"name":"Divine Orb"},"c":{"name":""}}"""
                 : u.EndsWith("/Categories") ? """{"UniqueCategories":[{"ApiId":"accessory"}],"CurrencyCategories":[{"ApiId":"currency"}]}"""
                 : u.Contains("Uniques/") ? $$"""{"Pages":1,"Items":[{"Text":"Headhunter Heavy Belt","Name":"Headhunter","Type":"Heavy Belt","CurrentPrice":{{Price}},"CurrentQuantity":50}]}"""

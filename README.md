@@ -28,11 +28,24 @@ Closing the window keeps the app running next to the clock. Right-click its icon
 
 Settings and the log are in `Documents\Poe2FilterUpdater`. Tier limits can be changed in `settings.json`.
 
+## Rare strictness
+
+Rares cannot be priced, so they are ranked the way NeverSink's filter does it: by base type,
+unidentified tier and item level. **Rare strictness** picks one of NeverSink's seven levels, from
+Soft (most rares) to Uber plus strict (fewest), for:
+
+- rare gear found in maps
+- magic gear with an unidentified tier of 2 or higher
+
+The level is applied to the filter you build on, so its base ranks, styles and special cases stay.
+Everything else keeps your filter's own strictness. "Same as my filter" changes nothing. The setting
+needs a filter made by NeverSink or FilterBlade; without a filter of your own, the app downloads
+NeverSink's official semi-strict one.
+
 ## Limits
 
 - **Rares have no market price here.** A rare's value comes from its mods, and filters cannot see
-  the mods of unidentified items. The optional rare highlighting uses signs of quality
-  (unidentified tier, item level), not prices.
+  the mods of unidentified items. See Rare strictness above.
 - **Unidentified uniques only show their base type.** When a valuable and a cheap unique share a
   base, the base is shown one tier lower than the valuable one.
 - Prices with fewer than 5 listings are capped at tier B.
@@ -43,5 +56,8 @@ Settings and the log are in `Documents\Poe2FilterUpdater`. Tier limits can be ch
 Prices come from the public [poe2scout](https://poe2scout.com) API and item names from
 [RePoE](https://repoe-fork.github.io/poe2/). The app does not use the trade site's internal API,
 which GGG does not allow, and never touches the game itself.
+
+Rare rules are based on [NeverSink's filter](https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2)
+(MIT licence, see `THIRD-PARTY-NOTICES.md`).
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
