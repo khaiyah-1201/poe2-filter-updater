@@ -1,0 +1,40 @@
+# Pushing a tag such as v1.0.0 tests the app, packages it and publishes the download.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 7.0.x
+      - run: dotnet test tests --nologo
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "publish/POE2 Filter Updater"
+          dotnet publish src/App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o $out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item README.md, THIRD-PARTY-NOTICES.md $out
+          Compress-Archive -Path $out -DestinationPath POE2-Filter-Updater-win-x64.zip
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = @"
+          **Download:** ``POE2-Filter-Updater-win-x64.zip`` below. Unzip it and run ``Poe2FilterUpdater.exe``. Windows 64-bit, nothing else to install.
+
+          The app is not signed, so Windows may warn that the publisher is unknown.
+
+          Then choose **MarketFilter** in game under Options > Game > Item Filter, and press reload there after each update.
+
+          This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+          "@
+          gh release create "${{ github.ref_name }}" POE2-Filter-Updater-win-x64.zip --title "POE2 Filter Updater ${{ github.ref_name }}" --notes $notes
