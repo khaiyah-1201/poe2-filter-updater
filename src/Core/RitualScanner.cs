@@ -124,6 +124,13 @@ public sealed class RitualScanner
                         if (Score(t.X + dx, t.Y + dy, t.C + dc) is var s && s > best.S) best = (s, t.X + dx, t.Y + dy, t.C + dc);
         if (best.S < MinGridScore) return null;
 
+        // Items hide the first line and the window's border can pass for one more, so the grid may be a column
+        // or two off. The top of the window is the same on both sides of its middle, which tells them apart.
+        double Middle(int shift) => Mirrored(light, w, h, best.X + (Columns / 2.0 + shift) * best.C, best.Y, best.C);
+        var here = Middle(0);
+        var (seen, off) = new[] { -2, -1, 1, 2 }.Select(k => (Middle(k), k)).Max();
+        if (seen > 0.55 && seen > here + 0.2) best.X += off * best.C;
+
         // The stash has the same cells but more rows: its lines carry on past ours.
         var above = 0.0; var below = 0.0;
         for (var i = 1; i < Columns; i++)
@@ -133,6 +140,28 @@ public sealed class RitualScanner
         }
         if (Math.Max(above, below) / (Columns - 1) > best.S * 0.6) return null;
         return (new(best.X, best.Y, best.C), best.S);
+    }
+
+    /// <summary>How alike the two sides of the window's top are, seen from this middle: 1 is a perfect mirror.</summary>
+    static double Mirrored(int[] light, int w, int h, double middle, double top, double cell)
+    {
+        double Around(double x, double y)
+        {
+            int xi = (int)x, yi = (int)y, sum = 0;
+            if (xi < 1 || yi < 1 || xi >= w - 1 || yi >= h - 1) return 0;
+            for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) sum += light[(yi + dy) * w + xi + dx];
+            return sum / 9.0;
+        }
+        double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+        var n = 0;
+        for (var y = -2.6; y < -0.2; y += 0.08)
+            for (var x = 0.5; x < 6.8; x += 0.08, n++)
+            {
+                double a = Around(middle - x * cell, top + y * cell), b = Around(middle + x * cell, top + y * cell);
+                sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b;
+            }
+        var d = (saa - sa * sa / n) * (sbb - sb * sb / n);
+        return d <= 0 ? 0 : (sab - sa * sb / n) / Math.Sqrt(d);
     }
 
     // ----- recognising items -----

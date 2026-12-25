@@ -28,7 +28,7 @@ sealed record RitualPrices(double Divine, string Unit, double Rate, double Defer
 /// </summary>
 sealed class RitualOverlay : Form
 {
-    const string GameTitle = "Path of Exile 2";
+    const string GameTitle = "Path of Exile 2", Reading = "Reading prices...";
     static readonly Color Clear = Color.FromArgb(1, 2, 3), Mark = Color.FromArgb(60, 255, 130), Dark = Color.FromArgb(18, 17, 15);
 
     readonly System.Windows.Forms.Timer watch = new() { Interval = 250 };
@@ -227,13 +227,13 @@ sealed class RitualOverlay : Form
             var showing = Visible;
             Dismiss();
             game = window;
-            // Sits above the Ritual window, so it may be in the picture.
-            if (tellIfMissing || afterReroll) ShowMessage("Reading prices...", 10);
+            // Sits above the Ritual window, so it may be in the picture. Our prices may not.
+            if (afterReroll) ShowMessage(Reading, 10);
             // Gives the window time to open, and our own prices time to leave the screen.
             waiting = new();
             await Task.WhenAny(Task.Delay(wait), waiting.Task);
             waiting = null;
-            if (showing) await Task.Delay(80);
+            if (showing) await Task.Delay(150);
             if (GetForegroundWindow() != window || cancelled || again) return;
             if (scanner is not { } s || prices is null)
             {
@@ -241,6 +241,7 @@ sealed class RitualOverlay : Form
                 return;
             }
             if (TakePicture(window) is not { } p) return;
+            if (tellIfMissing) ShowMessage(Reading, 10);
             var last = afterReroll ? known : null;
             var found = await Task.Run(() =>
             {
@@ -306,6 +307,7 @@ sealed class RitualOverlay : Form
             SetWindowPos(Handle, new IntPtr(-1), area.X, area.Y, area.Width, area.Height, 0x10); // on top, not focused
         }
         Invalidate();
+        Update(); // at once, or the last picture stays up for a moment
         watch.Start();
     }
 

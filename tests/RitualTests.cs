@@ -99,6 +99,27 @@ public class RitualTests
     public void KnowsWhatAClickMeans(double x, double y, double cell, double atX, double atY, RitualClick expected) =>
         Assert.Equal(expected, new RitualGrid(x, y, cell).ClickAt(atX, atY));
 
+    // With items along the first line and a border that looks like one more, only the top of the window tells the columns apart.
+    [Theory]
+    [InlineData(901)]
+    [InlineData(1080)]
+    public void TheBorderIsNotTakenForAColumn(int height)
+    {
+        double cell = height * 0.0488, left = 300, top = 270;
+        var p = Window(height, left, top, 10, (Known[4], 0, 0), (Known[9], 11, 9));
+        void Fill(double x, double y, double w, double h, int c)
+        {
+            for (var yy = (int)y; yy < y + h; yy++) for (var xx = (int)x; xx < x + w; xx++) p.Argb[yy * p.Width + xx] = (255 << 24) | c;
+        }
+        Fill(left + cell - 2, top + cell + 2, 5, 9 * cell - 4, 0x0A0A0A);
+        Fill(left + 12 * cell - 1, top - 5, 3, 10 * cell + 10, 0x903030);
+        for (var r = 1; r < 10; r++) Fill(left + 12 * cell, top + r * cell, cell, 1, 0x3A2A1C);
+        foreach (var side in new[] { -1, 1 })
+            foreach (var (at, size) in new[] { (4.6, 1.1), (2.0, 0.4), (3.3, 0.2) })
+                Fill(left + (6 + side * at - size / 2) * cell, top - (1 + size / 2) * cell, size * cell, size * cell, 0x806040);
+        Assert.InRange(RitualScanner.FindGrid(p)!.Value.Grid.X, left - 2, left + 2);
+    }
+
     [Fact]
     public void OtherGridsAreNotTheRitualWindow()
     {
