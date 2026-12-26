@@ -35,8 +35,7 @@ public sealed class Updater
         if (File.Exists(output) && !GameFolder.IsOurs(output))
             throw new InvalidOperationException($"{output} was not made by this program, so it will not be overwritten.");
 
-        var baseText = await BaseFilter(s, progress, ct);
-        if (s.RareStrictness is { } level) baseText = RareStrictness.Apply(baseText, level);
+        var baseText = await LeveledFilter(s, progress, ct);
 
         progress?.Report("Reading leagues...");
         var leagues = await client.Leagues(ct);
@@ -48,6 +47,8 @@ public sealed class Updater
         var pictures = (await Daily("game-items.txt", client.BaseItems, ct)).Split('\n').Select(l => l.Split('\t'))
             .Where(l => l.Length == 2).ToDictionary(l => l[0], l => l[1]);
         var known = pictures.Keys.ToHashSet();
+        var claimed = FilterEditor.Claimed(baseText, s.Rules);
+        baseText = FilterEditor.Apply(baseText, s.Rules, known);
         var items = await client.Prices(league.Name, pictures, progress, ct);
         if (!items.Any(i => i.Price > 0)) throw new InvalidOperationException($"No prices yet for {league.Name}.");
 
@@ -56,13 +57,25 @@ public sealed class Updater
         if (rules.Count == 0) throw new InvalidOperationException("No priced item matched a known item name.");
         var skipped = items.Where(i => i.Price > 0 && !known.Contains(Tiering.GameName(i.BaseType, known))).Select(i => i.BaseType).Distinct().ToList();
 
-        var body = FilterWriter.Write(rules, divine, s, baseText);
+        (rules, var hidden) = Tiering.Choose(rules, s.ItemTiers, claimed, known);
+        var body = FilterWriter.Write(rules, divine, s, baseText, hidden);
         var changed = !File.Exists(output) || Body(await File.ReadAllTextAsync(output, ct)) != body;
         if (changed)
             AtomicFile.Write(output, $"{FilterWriter.Marker}\n# League: {league.Name}. Updated {DateTime.Now:yyyy-MM-dd HH:mm}. Prices: poe.ninja\n" + body);
 
         return new(league.Name, divine, items, rules, output, changed, TierChanges(league.Name, rules), skipped);
     }
+
+    /// <summary>The filter to build on at the chosen rare strictness, which is what the user edits.</summary>
+    public async Task<string> LeveledFilter(Settings s, IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        var text = await BaseFilter(s, progress, ct);
+        return s.RareStrictness is { } level ? RareStrictness.Apply(text, level) : text;
+    }
+
+    /// <summary>Every item base the game knows, by name.</summary>
+    public async Task<HashSet<string>> KnownItems(CancellationToken ct = default) =>
+        (await Daily("game-items.txt", client.BaseItems, ct)).Split('\n').Select(l => l.Split('\t')[0]).Where(n => n != "").ToHashSet();
 
     /// <summary>The text of the filter to build on.</summary>
     public async Task<string> BaseFilter(Settings s, IProgress<string>? progress = null, CancellationToken ct = default)

@@ -54,6 +54,22 @@ NeverSink's official semi-strict one.
 Install the [.NET SDK](https://dotnet.microsoft.com/download) (7 or later) and run
 `dotnet run --project src/App -c Release`.
 
+## Edit the filter
+
+**Filter > Editor** changes the filter you build on, rule by rule. Pick a section or search for an item, then:
+
+- show or hide a rule, or switch it off so later rules decide
+- change its colours, text size, sound, beam and map icon
+- change its limits, such as stack size or item level
+- add, remove or move items between tiers
+
+Changes are saved as you make them and written with the next update. They are kept apart from the filter,
+so they stay when prices or the filter itself change. A rule whose look or visibility you edited goes before price highlights
+for the items it lists. **Reset this rule** and **Reset all** undo your changes. It needs a filter made by NeverSink or FilterBlade.
+
+To set one priced item by hand, right-click it on the **Prices** page and choose a tier or **Hide**.
+A unique is chosen by its base, because that is all the game shows before it is identified.
+
 ## Highlight style
 
 **Match my filter** copies the colours, sounds, beams and icons your NeverSink or FilterBlade filter uses

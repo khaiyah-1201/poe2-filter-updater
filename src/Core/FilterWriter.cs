@@ -10,11 +10,19 @@ public static class FilterWriter
 
     static readonly int[] StackSizes = { 2, 3, 5, 10, 20 };
 
-    public static string Write(IReadOnlyCollection<Rule> rules, double divine, Settings s, string baseFilter)
+    public static string Write(IReadOnlyCollection<Rule> rules, double divine, Settings s, string baseFilter, IReadOnlyCollection<Rule>? hidden = null)
     {
         var look = Highlights.Create(s.Highlight, baseFilter).With(s.Styles);
         var b = new StringBuilder();
         b.Append("# Market rules: first match wins, so these sit above the base filter.\n\n");
+
+        foreach (var g in (hidden ?? Array.Empty<Rule>()).GroupBy(r => (r.Unique, r.GemLevel)).OrderByDescending(g => g.Key.Unique))
+        {
+            b.Append("Hide # Hidden by you\n");
+            if (g.Key.Unique) b.Append("\tRarity Unique\n");
+            if (g.Key.GemLevel is { } level) b.Append($"\tGemLevel {level}\n");
+            b.Append($"\tBaseType == {Names(g)}\n\n");
+        }
 
         foreach (var tier in Highlights.Tiers)
         {
@@ -41,9 +49,11 @@ public static class FilterWriter
     {
         var list = rules.ToList();
         if (list.Count == 0) return;
-        var names = list.Select(r => r.BaseType).Distinct().OrderBy(n => n, StringComparer.Ordinal).Select(n => $"\"{n}\"");
-        Styled(b, title, style, conditions.Append("BaseType == " + string.Join(" ", names)).ToArray());
+        Styled(b, title, style, conditions.Append("BaseType == " + Names(list)).ToArray());
     }
+
+    static string Names(IEnumerable<Rule> rules) =>
+        string.Join(" ", rules.Select(r => r.BaseType).Distinct().OrderBy(n => n, StringComparer.Ordinal).Select(n => $"\"{n}\""));
 
     static void Styled(StringBuilder b, string title, LabelStyle s, params string[] conditions)
     {

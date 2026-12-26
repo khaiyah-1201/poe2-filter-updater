@@ -3,7 +3,12 @@ using System.Text.RegularExpressions;
 namespace Poe2Multitool;
 
 /// <summary>What a filter can match on, and how good it is.</summary>
-public sealed record Rule(Tier Tier, string BaseType, bool Unique, int? GemLevel, double Price, bool Stacks, string Note);
+public sealed record Rule(Tier Tier, string BaseType, bool Unique, int? GemLevel, double Price, bool Stacks, string Note)
+{
+    /// <summary>Names the rule in the settings. A unique is known by its base, which is all the game shows on the ground.</summary>
+    public string Id => MakeId(BaseType, Unique, GemLevel);
+    public static string MakeId(string baseType, bool unique, int? gemLevel) => (unique ? "unique " : "") + baseType + (gemLevel is { } n ? $" (Level {n})" : "");
+}
 
 public static class Tiering
 {
@@ -28,6 +33,38 @@ public static class Tiering
     {
         var shorter = name.Replace("Precursor Tablet", "Tablet");
         return !known.Contains(name) && known.Contains(shorter) ? shorter : name;
+    }
+
+    /// <summary>The Rule.Id a priced item falls under.</summary>
+    public static string IdOf(PricedItem i) => Rule.MakeId(i.BaseType, i.IsUnique, null);
+
+    public const string Hide = "Hide", ByFilter = "Filter";
+
+    /// <summary>
+    /// Puts the user's own choices in place of the market's. Works for items without a price too, so a choice
+    /// does not lapse when nobody sells the item for an hour. Returns the rules to show and those to hide.
+    /// </summary>
+    public static (List<Rule> Shown, List<Rule> Hidden) Choose(IEnumerable<Rule> rules, IReadOnlyDictionary<string, string> choices,
+        ISet<(bool Unique, string BaseType)> claimed, ISet<string> known)
+    {
+        var shown = rules.Where(r => !choices.ContainsKey(r.Id) && !claimed.Contains((r.Unique, r.BaseType))).ToList();
+        var hidden = new List<Rule>();
+        var before = rules.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.First());
+        foreach (var (id, choice) in choices)
+        {
+            if (!before.TryGetValue(id, out var rule))
+            {
+                var unique = id.StartsWith("unique ");
+                var name = unique ? id[7..] : id;
+                var gem = Uncut.Match(name);
+                if (gem.Success) name = gem.Groups[1].Value;
+                if (!known.Contains(name)) continue;
+                rule = new(Tier.None, name, unique, gem.Success ? int.Parse(gem.Groups[2].Value) : null, 0, false, "");
+            }
+            if (choice == Hide) hidden.Add(rule);
+            else if (Enum.TryParse<Tier>(choice, out var tier) && tier < Tier.None) shown.Add(rule with { Tier = tier });
+        }
+        return (shown, hidden);
     }
 
     public static List<Rule> Build(IEnumerable<PricedItem> items, double divine, Settings s, ISet<string> known)

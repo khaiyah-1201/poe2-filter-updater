@@ -37,6 +37,8 @@ sealed class MainForm : Form
     readonly NotifyIcon tray = new() { Icon = SystemIcons.Application, Text = "POE2-Multitool", Visible = true };
     readonly System.Windows.Forms.Timer timer = new();
 
+    readonly RuleEditor editor;
+
     readonly bool startHidden;
     bool loading = true, busy, quitting;
     UpdateResult? last;
@@ -45,10 +47,16 @@ sealed class MainForm : Form
     public MainForm(bool startHidden)
     {
         this.startHidden = startHidden;
+        editor = new RuleEditor(settings, async () =>
+        {
+            var u = new Updater(client);
+            return (await u.LeveledFilter(settings), await u.KnownItems());
+        }, text => { if (!busy) status.Text = text; },
+            id => settings.ItemTiers.TryGetValue(id, out var c) ? c != Tiering.ByFilter : tiers.TryGetValue(id, out var t) && t < Tier.None);
         Text = "POE2-Multitool";
         Theme.Apply(this);
-        ClientSize = new Size(Theme.Px(1000), Theme.Px(680));
-        MinimumSize = new Size(Theme.Px(840), Theme.Px(560));
+        ClientSize = new Size(Theme.Px(1160), Theme.Px(740));
+        MinimumSize = new Size(Theme.Px(1020), Theme.Px(600));
         StartPosition = FormStartPosition.CenterScreen;
 
         grid.Columns.Add("Name", "Item");
@@ -57,6 +65,8 @@ sealed class MainForm : Form
         grid.Columns.Add("Divine", "Divine");
         grid.Columns.Add("Orb", "Exalted");
         grid.Columns.Add("Listings", "Supply");
+        grid.Columns.Add("Tier", "Tier");
+        grid.Columns["Tier"].FillWeight = 45;
         foreach (var c in new[] { "Divine", "Orb", "Listings" })
         {
             grid.Columns[c].FillWeight = 45;
@@ -68,13 +78,13 @@ sealed class MainForm : Form
 
         SetTabs(Categories.Tabs(Array.Empty<PricedItem>()));
 
-        var filterPage = Page("Filter", "Highlights valuable drops on top of the filter you already use.",
+        var filterPage = FilterPage(Page("", "Highlights valuable drops on top of the filter you already use.",
             Row("League", "", league, 300),
             Row("Build on filter", "Everything without a price keeps this filter's look.", baseFilter, 300),
             Row("Rare strictness", rareHelp, rares, 300),
             Row("Highlight style", editedCount, look, 170, editStyles),
             Row("Update every", "Minutes between price checks while the app is running.", interval, 90),
-            Row("Start with Windows", "Opens next to the clock when you sign in.", startup));
+            Row("Start with Windows", "Opens next to the clock when you sign in.", startup)));
         var ritualPage = Page("Ritual overlay", "Shows prices on the Ritual rewards and frames the ones worth deferring.",
             Row("Show what to defer", "Open the Ritual window with its key and the prices appear.", ritual),
             Row("Worth from", "Frame items from this many Divine Orbs.", ritualDefer, 90),
@@ -337,6 +347,7 @@ sealed class MainForm : Form
         {
             last = await new Updater(client).Run(settings, new Progress<string>(t => { if (busy) status.Text = t; }));
             Log.Add(Log.Describe(last));
+            tiers = last.Rules.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.Min(r => r.Tier));
             checkedAt = DateTime.Now;
             ShowRate();
             SetTabs(Categories.Tabs(last.Items));
@@ -402,7 +413,7 @@ sealed class MainForm : Form
         Theme.DarkScroll(page);
         var list = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1 };
         list.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        list.Controls.Add(Heading(title));
+        if (title != "") list.Controls.Add(Heading(title));
         var note = Note(about);
         note.Margin = new Padding(Theme.Px(2), Theme.Px(4), 0, Theme.Px(14));
         list.Controls.Add(note);
@@ -453,6 +464,30 @@ sealed class MainForm : Form
         return row;
     }
 
+    Control FilterPage(Control options)
+    {
+        var page = new Panel();
+        var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false };
+        var heading = Heading("Filter");
+        heading.Margin = new Padding(0, 0, Theme.Px(20), 0);
+        top.Controls.Add(heading);
+        foreach (var (name, part) in new[] { ("Settings", options), ("Editor", editor) })
+        {
+            part.Dock = DockStyle.Fill;
+            part.Visible = false;
+            page.Controls.Add(part);
+            var tab = new Choice { Text = name, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, Theme.Px(2), 0) };
+            tab.CheckedChanged += (_, _) => { part.Visible = tab.Checked; OpenEditor(); };
+            tab.Checked = part == options;
+            top.Controls.Add(tab);
+        }
+        page.VisibleChanged += (_, _) => OpenEditor();
+        page.Controls.Add(top);
+        return page;
+    }
+
+    void OpenEditor() { if (editor.Visible) _ = editor.Open(); }
+
     Control PricesPage()
     {
         var page = new Panel { Padding = new Padding(0, 0, 0, Theme.Px(8)) };
@@ -466,10 +501,65 @@ sealed class MainForm : Form
         orb.Margin = Padding.Empty;
         top.Controls.Add(orb);
         page.Controls.Add(grid);
+        page.Controls.Add(new Label { Dock = DockStyle.Bottom, Height = Theme.Px(24), ForeColor = Theme.Dim, Font = Theme.Small, TextAlign = ContentAlignment.BottomLeft, Text = "Right-click an item to choose its tier in your filter, or hide it." });
+        grid.CellMouseDown += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Right || e.RowIndex < 0) return;
+            grid.ClearSelection();
+            grid.CurrentCell = grid.Rows[e.RowIndex].Cells[0];
+        };
+        grid.ContextMenuStrip = TierMenu();
         page.Controls.Add(empty);
         page.Controls.Add(tabs);
         page.Controls.Add(top);
         return page;
+    }
+
+    ContextMenuStrip TierMenu()
+    {
+        var menu = new ContextMenuStrip { Renderer = Theme.Menu, ForeColor = Theme.Text };
+        menu.Opening += (_, e) =>
+        {
+            menu.Items.Clear();
+            if (grid.CurrentRow?.Tag is not PricedItem item) { e.Cancel = true; return; }
+            // Opening is cancelled by default when the menu was empty before.
+            e.Cancel = false;
+            var id = Tiering.IdOf(item);
+            var now = settings.ItemTiers.GetValueOrDefault(id);
+            menu.Items.Add(new ToolStripMenuItem(item.IsUnique ? $"Every unique {item.BaseType}" : item.Name) { Enabled = false });
+            menu.Items.Add(new ToolStripSeparator());
+            void Add(string text, string? choice) => menu.Items.Add(new ToolStripMenuItem(text, null, (_, _) => ChooseTier(id, choice)) { Checked = now == choice });
+            Add("Automatic, by price", null);
+            foreach (var t in Highlights.Tiers) Add($"Always {t} tier", t.ToString());
+            Add("Leave it to my filter", Tiering.ByFilter);
+            Add("Hide", Tiering.Hide);
+        };
+        return menu;
+    }
+
+    void ChooseTier(string id, string? choice)
+    {
+        if (choice is null) settings.ItemTiers.Remove(id);
+        else settings.ItemTiers[id] = choice;
+        settings.Save();
+        foreach (DataGridViewRow row in grid.Rows)
+            if (row.Tag is PricedItem i && Tiering.IdOf(i) == id) ShowTier(row, i);
+        if (!busy) status.Text = "Your changes are saved. Press Update now to write them to the filter.";
+    }
+
+    Dictionary<string, Tier> tiers = new();
+
+    void ShowTier(DataGridViewRow row, PricedItem item)
+    {
+        var id = Tiering.IdOf(item);
+        var chosen = settings.ItemTiers.GetValueOrDefault(id);
+        var cell = row.Cells[grid.Columns["Tier"].Index];
+        cell.Value = chosen switch
+        {
+            null => tiers.TryGetValue(id, out var t) && t < Tier.None ? t.ToString() : "",
+            Tiering.ByFilter => "My filter", Tiering.Hide => "Hidden", _ => chosen
+        };
+        cell.Style.ForeColor = cell.Style.SelectionForeColor = chosen is null ? Theme.Dim : Theme.Accent;
     }
 
     Control Footer()
@@ -510,6 +600,8 @@ sealed class MainForm : Form
         {
             var row = new DataGridViewRow { Height = Theme.Px(30) };
             row.CreateCells(grid, i.Name, i.IsUnique ? i.BaseType : "", Categories.Label(i.Category), i.Price / last.DivinePrice, i.Price / rate, i.Listings);
+            row.Tag = i;
+            ShowTier(row, i);
             return row;
         }).ToArray();
         grid.Rows.Clear();
