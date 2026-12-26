@@ -18,7 +18,7 @@ result to your POE2 folder as `MarketFilter.filter`. Everything it has no price 
 4. After later updates press the reload button there. The game does not reload filters by itself,
    and tools are not allowed to press it for you.
 
-The sidebar has four pages: **Filter**, **Ritual overlay**, **Price check** and **Prices**. The price list is split into categories,
+The sidebar has three pages: **Filter**, **Ritual overlay** and **Prices**. The price list is split into categories,
 and the search box looks in the open one.
 **Value** is in Divine Orbs, in Chaos Orbs below 1 Divine, and in Exalted Orbs below 1 Chaos (the other way round while Exalted is worth more). The column beside it is all in Exalted or
 all in Chaos Orbs, which the list beside the search box chooses.
@@ -79,15 +79,6 @@ Items without a price stay where they are. Drag an item to another tier and it s
 choose **Let its price decide** to undo that. You can also right-click an item on the **Prices** page to choose its tier or hide it.
 A unique is chosen by its base, because that is all the game shows before it is identified. The values are `TierSDivine` to `TierCThird`
 in `settings.json`. It needs a filter made by NeverSink or FilterBlade.
-
-## Price check
-
-Turn on **Check items I copy**, point at an item in the game and press Ctrl+C. Its price appears beside it. The app reads the
-clipboard once per copy and uses the prices it already has, so checking sends nothing.
-
-A rare has no such price, so you see its damage or defence totals, its resistances and the tier of each mod instead. Three mods of
-tier 1 or 2 are called worth a proper price check; that is a rule of thumb and does not know which mods people want. No tool like
-this is approved by GGG.
 
 ## Ritual overlay
 

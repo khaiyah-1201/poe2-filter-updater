@@ -24,9 +24,6 @@ sealed class MainForm : Form
     readonly DarkNumber ritualWait = new() { Minimum = 0.3m, Maximum = 5, DecimalPlaces = 1, Increment = 0.1m };
     readonly RitualOverlay overlay = new();
 
-    readonly Toggle check = new();
-    readonly PriceCheckPopup popup = new();
-
     readonly DarkCombo orb = new() { AccessibleName = "Show prices in" };
     readonly TextBox search = new() { BorderStyle = BorderStyle.None, AccessibleName = "Search items" };
     readonly FlowLayoutPanel tabs = new() { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(0, Theme.Px(8), 0, Theme.Px(8)) };
@@ -98,9 +95,6 @@ sealed class MainForm : Form
             Row("Rescan key", "Reads the window again, or for the first time if you opened it with the mouse.", ritualKey, 90),
             Row("Rescan when I click reroll", "Your click on the reroll button reads the new items.", ritualReroll),
             Row("Wait after reroll", "Seconds. Raise it if items are read before they have all appeared.", ritualWait, 90));
-        var checkPage = Page("Price check", "Point at an item in the game, press Ctrl+C, and its price appears beside it.",
-            Row("Check items I copy", "Reads the clipboard once each time you copy something in the game. Prices are the ones on the Prices page, so checking sends nothing.", check),
-            Row("Rares", "No tool can know their price from the item alone, so you see their totals and the tier of each mod instead. Tier 1 is the best.", new Label { AutoSize = true }));
         var pricesPage = PricesPage();
 
         // Added from the inside out: what is docked last gets its edge first.
@@ -108,8 +102,7 @@ sealed class MainForm : Form
         Controls.Add(Footer());
         Controls.Add(sidebar);
         sidebar.Controls.Add(update);
-        AddPage("Prices", "\uE8FD", pricesPage, 3);
-        AddPage("Price check", "\uE721", checkPage, 2);
+        AddPage("Prices", "\uE8FD", pricesPage, 2);
         AddPage("Ritual overlay", "\uE890", ritualPage, 1);
         AddPage("Filter", "\uE71C", filterPage, 0).Checked = true;
 
@@ -125,7 +118,6 @@ sealed class MainForm : Form
         interval.Value = settings.IntervalMinutes;
         rares.Items.Add(RaresFromFilter);
         rares.Items.AddRange(RareStrictness.Levels);
-        check.Checked = settings.PriceCheck;
         ritual.Checked = settings.RitualOverlay;
         ritualReroll.Checked = settings.RitualRescanOnReroll;
         ritualWait.Value = (decimal)settings.RitualRerollWait;
@@ -157,13 +149,6 @@ sealed class MainForm : Form
             if (!busy) ShowRate();
             FillGrid();
         };
-        check.CheckedChanged += (_, _) =>
-        {
-            settings.PriceCheck = check.Checked;
-            settings.Save();
-            popup.Listen(check.Checked);
-            if (check.Checked && !busy) _ = PreparePriceCheck();
-        };
         ritual.CheckedChanged += (_, _) => RitualChanged();
         ritualWait.ValueChanged += (_, _) => RitualChanged();
         ritualReroll.CheckedChanged += (_, _) => RitualChanged();
@@ -183,7 +168,6 @@ sealed class MainForm : Form
         // Runs even when the window never opens (started in the tray).
         _ = Handle;
         ApplyRitual();
-        popup.Listen(settings.PriceCheck);
         BeginInvoke(async () => { await LoadLeagues(); await RunUpdate(); });
     }
 
@@ -261,22 +245,6 @@ sealed class MainForm : Form
         loading = false;
         (settings.RitualDefer, settings.RitualDeferIn) = (amount, unit);
         settings.Save();
-    }
-
-    async Task PreparePriceCheck()
-    {
-        if (last is not { } prices) return;
-        try
-        {
-            var updater = new Updater(client);
-            var bases = (await updater.KnownItems()).Keys.ToHashSet();
-            popup.SetPrices(new(prices.League, prices.Items, prices.Coins, settings.MinListings, bases));
-        }
-        catch (Exception e)
-        {
-            Log.Add("Price check: " + e.Message);
-            if (!busy) status.Text = "The price check is not ready. " + e.Message;
-        }
     }
 
     bool preparing;
@@ -365,7 +333,6 @@ sealed class MainForm : Form
             SetTabs(Categories.Tabs(last.Items));
             FillGrid();
             if (settings.RitualOverlay) _ = PrepareRitual();
-            if (settings.PriceCheck) _ = PreparePriceCheck();
             if (last.Changed)
                 tray.ShowBalloonTip(6000, "Filter updated",
                     $"{last.TierChanges} items changed tier. In game: Options > Game > Item Filter, then press reload.", ToolTipIcon.Info);
@@ -642,7 +609,7 @@ sealed class MainForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { overlay.Dispose(); popup.Dispose(); tray.Dispose(); timer.Dispose(); }
+        if (disposing) { overlay.Dispose(); tray.Dispose(); timer.Dispose(); }
         base.Dispose(disposing);
     }
 }

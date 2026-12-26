@@ -34,8 +34,6 @@ public sealed class Settings
     public double RitualRerollWait { get; set; } = 1.5;
     /// <summary>Milliseconds the Ritual window gets to open before the picture is taken.</summary>
     public int RitualDelay { get; set; } = 450;
-    /// <summary>Price an item when the game copies it. Off until the user turns it on, because it reads the clipboard.</summary>
-    public bool PriceCheck { get; set; }
     /// <summary>Show prices in Chaos Orbs instead of Exalted Orbs. Display only.</summary>
     public bool ShowChaos { get; set; }
     /// <summary>Below this many listings a price is not trusted enough for the top tier.</summary>
