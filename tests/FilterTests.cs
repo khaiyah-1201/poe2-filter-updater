@@ -30,7 +30,7 @@ public class FilterTests
             var json = u.EndsWith("/leagues") ? """[{"id":"Now","name":"Now"},{"id":"HC Now","name":"HC Now"}]"""
                 : u.Contains("NeverSink") ? "Show # $type->uniques $tier->t1 !a\n\tRarity Unique\n\tBaseType == \"Heavy Belt\"\n\nHide # $type->uniques $tier->t3 !b\n\tRarity Unique\n\tBaseType == \"Ring\"\n"
                 : u.Contains("base_items") ? """{"a":{"name":"Heavy Belt"},"b":{"name":"Divine Orb"},"c":{"name":""},"d":{"name":"Omen of Light","visual_identity":{"dds_file":"Art/Omens/A B.dds"}},"e":{"name":"Abyss Tablet"}}"""
-                : u.Contains("type=Currency") ? $$"""{"core":{{Core(100)}},"items":[{"id":"divine","name":"Divine Orb"},{"id":"odd","name":"Odd Thing"}],"lines":[{"id":"divine","primaryValue":1,"volumePrimaryValue":50},{"id":"odd","primaryValue":null}]}"""
+                : u.Contains("type=Currency") ? $$"""{"core":{{Core(100)}},"items":[{"id":"divine","name":"Divine Orb"},{"id":"ex","name":"Exalted Orb"},{"id":"odd","name":"Odd Thing"}],"lines":[{"id":"divine","primaryValue":1,"volumePrimaryValue":50},{"id":"ex","primaryValue":0.0098,"volumePrimaryValue":9},{"id":"odd","primaryValue":null}]}"""
                 : u.Contains("type=Ritual") ? $$"""{"core":{{Core(100)}},"items":[{"id":"light","name":"Omen of Light","category":"Ritual"}],"lines":[{"id":"light","primaryValue":0.5,"volumePrimaryValue":20}]}"""
                 // This section's own rate differs, which must not change what a Divine Orb is worth.
                 : u.Contains("type=UniqueAccessories") ? $$"""{"core":{{Core(90)}},"lines":[{"name":"Headhunter","baseType":"Heavy Belt","primaryValue":{{Price}},"listingCount":50,"icon":"https://web.poecdn.com/x.png"}]}"""
@@ -57,6 +57,7 @@ public class FilterTests
         var (updater, _, _) = Setup();
         var items = (await updater.Run(S)).Items.ToDictionary(i => i.Name);
         Assert.Equal((100.0, 50), (items["Divine Orb"].Price, items["Divine Orb"].Listings));
+        Assert.Equal(1, items["Exalted Orb"].Price);
         Assert.Equal((900.0, 50, true), (items["Headhunter"].Price, items["Headhunter"].Listings, items["Headhunter"].IsUnique));
         Assert.Equal((50.0, 40, "https://repoe-fork.github.io/poe2/Art/Omens/A%20B.png"), (items["Omen of Light"].Price, items["Omen of Light"].Listings, items["Omen of Light"].IconUrl));
         Assert.Equal(20, items["Abyss Tablet"].Price, 6);

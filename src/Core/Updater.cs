@@ -5,11 +5,12 @@ namespace Poe2Multitool;
 public sealed record UpdateResult(string League, double DivinePrice, List<PricedItem> Items, Dictionary<string, (Tier Tier, bool Shown)> Placed,
     string OutputPath, bool Changed, int TierChanges, List<string> Skipped)
 {
-    /// <summary>Chaos Orb price in Exalted Orbs, or 0 when nobody has priced it yet.</summary>
-    public double ChaosPrice => Items.FirstOrDefault(i => !i.IsUnique && i.Name == "Chaos Orb")?.Price ?? 0;
+    public Coins Coins { get; } = Rates(DivinePrice, Items);
+
+    public static Coins Rates(double divine, IEnumerable<PricedItem> items) => new(divine, items.FirstOrDefault(i => !i.IsUnique && i.Name == "Chaos Orb")?.Price ?? 0);
 
     /// <summary>Prices arrive in Exalted Orbs; this is what to divide them by to show them in the chosen orb.</summary>
-    public (string Name, double Rate) Unit(bool chaos) => chaos && ChaosPrice > 0 ? ("Chaos", ChaosPrice) : ("Exalted", 1);
+    public (string Name, double Rate) Unit(bool chaos) => chaos && Coins.Chaos > 0 ? ("Chaos", Coins.Chaos) : ("Exalted", 1);
 }
 
 public sealed class Updater
@@ -53,7 +54,7 @@ public sealed class Updater
         var skipped = items.Where(i => i.Price > 0 && !known.Contains(i.BaseType) && !i.BaseType.StartsWith("Uncut ")).Select(i => i.BaseType).Distinct().ToList();
 
         var rules = FilterEditor.Read(baseText);
-        var edits = AutoTiers.Edits(rules, s, items, divine, known);
+        var edits = AutoTiers.Edits(rules, s, items, UpdateResult.Rates(divine, items), known);
         var placed = AutoTiers.Placed(rules, edits);
         var body = FilterWriter.Write(FilterEditor.Apply(baseText, edits, known), FilterEditor.OwnRules(s.OwnRules, s.Rules, known) + AutoTiers.HiddenRules(s.ItemTiers, known));
         var changed = !File.Exists(output) || Body(await File.ReadAllTextAsync(output, ct)) != body;

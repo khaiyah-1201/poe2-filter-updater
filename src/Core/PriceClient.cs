@@ -146,7 +146,8 @@ public sealed class PriceClient
             // These are traded in bulk rather than listed, so count how many changed hands.
             var traded = value > 0 ? (int)Math.Min(int.MaxValue, Math.Round(volume / value)) : 0;
             var picture = category is "ritual" or "idol" || item.Kind == "Ritual" || item.Name == "Head of the King" ? pictures.GetValueOrDefault(item.Name) : null;
-            yield return new(item.Name, item.Name, category, false, value * toExalted, traded, picture);
+            // Rounded prices would leave an Exalted Orb a little above or below one Exalted Orb.
+            yield return new(item.Name, item.Name, category, false, item.Name == "Exalted Orb" ? 1 : value * toExalted, traded, picture);
         }
     }
 

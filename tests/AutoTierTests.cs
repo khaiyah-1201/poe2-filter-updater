@@ -44,17 +44,18 @@ public class AutoTierTests
 
         """;
     static readonly HashSet<string> Known = new() { "Chaos Orb", "Divine Orb", "Odd Orb", "Greater Chaos Orb", "Scroll", "New Orb", "Uncut Skill Gem", "Ring", "Boots", "Helm", "Heavy Belt", "Gloves" };
+    static readonly Coins Money = new(100, 5);
     static readonly List<FilterRule> Rules = FilterEditor.Read(Filter);
     static PricedItem Orb(string name, double price, int listings = 100) => new(name, name, "currency", false, price, listings);
     static PricedItem Unique(string name, string type, double price, int listings = 100) => new(name, type, "armour", true, price, listings);
 
     static Dictionary<string, (Tier Tier, bool Shown)> Place(Settings s, params PricedItem[] items) =>
-        AutoTiers.Placed(FilterEditor.Read(FilterEditor.Apply(Filter, AutoTiers.Edits(Rules, s, items, 100, Known), Known)), new Dictionary<string, RuleEdit>());
+        AutoTiers.Placed(FilterEditor.Read(FilterEditor.Apply(Filter, AutoTiers.Edits(Rules, s, items, Money, Known), Known)), new Dictionary<string, RuleEdit>());
 
     [Fact]
     public void ItemsGoWhereTheirPriceSays()
     {
-        var p = Place(new(), Orb("Divine Orb", 100), Orb("Greater Chaos Orb", 11), Orb("Chaos Orb", 0.3), Orb("Scroll", 0.01), Orb("Odd Orb", 0));
+        var p = Place(new(), Orb("Divine Orb", 100), Orb("Greater Chaos Orb", 11), Orb("Chaos Orb", 1.5), Orb("Scroll", 0.01), Orb("Odd Orb", 0));
         Assert.Equal((Tier.S, true), p["Divine Orb"]);
         Assert.Equal((Tier.A, true), p["Greater Chaos Orb"]);
         Assert.Equal((Tier.C, true), p["Chaos Orb"]);
@@ -62,10 +63,59 @@ public class AutoTierTests
         Assert.Equal((Tier.A, true), p["Odd Orb"]);
     }
 
+    [Theory]
+    [InlineData(100, Tier.S)]
+    [InlineData(98.5, Tier.S)]
+    [InlineData(97, Tier.A)]
+    [InlineData(5, Tier.A)]
+    [InlineData(4.8, Tier.B)]
+    [InlineData(3, Tier.B)]
+    [InlineData(1, Tier.C)]
+    [InlineData(0.9, Tier.D)]
+    public void TiersStartAtOneOfEachOrb(double price, Tier tier) => Assert.Equal(tier, AutoTiers.Of(price, Money, new()));
+
+    [Theory]
+    [InlineData(25000, "250 Divine")]
+    [InlineData(100, "1 Divine")]
+    [InlineData(50, "10 Chaos")]
+    [InlineData(5, "1 Chaos")]
+    [InlineData(4.5, "4.5 Exalted")]
+    [InlineData(0.01, "<0.1 Exalted")]
+    public void PricesStepDownToSmallerOrbs(double price, string text) => Assert.Equal(text, Money.Text(price));
+
+    [Fact]
+    public void WithoutAChaosPriceExaltedIsNext()
+    {
+        Coins none = new(100, 0);
+        Assert.Equal("50 Exalted", none.Text(50));
+        Assert.Equal((Tier.A, Tier.B), (AutoTiers.Of(1, none, new()), AutoTiers.Of(0.1, none, new())));
+        Assert.Equal((0.5, "Divine"), none.Whole(0.5, "Divine"));
+    }
+
+    [Fact]
+    public void PartsOfAnOrbBecomeWholeSmallerOnes()
+    {
+        Assert.Equal((10, "Chaos"), Money.Whole(0.5, "Divine"));
+        Assert.Equal((2, "Exalted"), Money.Whole(0.02, "Divine"));
+        Assert.Equal((1.5, "Divine"), Money.Whole(1.5, "Divine"));
+        Assert.Equal((0.5, "Exalted"), Money.Whole(0.5, "Exalted"));
+    }
+
+    [Fact]
+    public void EarlyInALeagueExaltedCanComeBeforeChaos()
+    {
+        Coins early = new(20, 0.2);
+        Assert.Equal(new[] { "2 Divine", "10 Exalted", "1 Exalted", "2 Chaos", "0.5 Chaos" }, new[] { 40, 10, 1, 0.4, 0.1 }.Select(early.Text));
+        Assert.Equal(new[] { Tier.S, Tier.A, Tier.B, Tier.C, Tier.D }, new[] { 20, 1, 0.6, 0.2, 0.1 }.Select(p => AutoTiers.Of(p, early, new())));
+        Assert.Equal((10, "Exalted"), early.Whole(0.5, "Divine"));
+        Assert.Equal("By price: S from 1 Divine, A from 1 Exalted, B from 3 Chaos, C from 1 Chaos, the rest D", AutoTiers.Limits(early, new(), false));
+        Assert.Equal("By price: tier 1 from 1 Divine, tier 2 from 1 Chaos, tier 3 from 3 Exalted, the rest low value", AutoTiers.Limits(Money, new(), true));
+    }
+
     [Fact]
     public void AnEmptyTierIsWrittenOnceItHasItems()
     {
-        var text = FilterEditor.Apply(Filter, AutoTiers.Edits(Rules, new(), new[] { Orb("Divine Orb", 100) }, 100, Known), Known);
+        var text = FilterEditor.Apply(Filter, AutoTiers.Edits(Rules, new(), new[] { Orb("Divine Orb", 100) }, Money, Known), Known);
         Assert.Contains("Show # $type->currency $tier->s !a\n\tClass == \"Stackable Currency\"\n\tSetFontSize 45\n\tBaseType == \"Divine Orb\"\n", text);
         Assert.Contains("\n\tBaseType == \"Chaos Orb\" \"Odd Orb\"\n", text);
         Assert.Equal(RuleState.Off, FilterEditor.With(Rules[0], null).State);
@@ -89,11 +139,11 @@ public class AutoTierTests
     [Fact]
     public void ValuableUniquesOnASharedBaseGoToSharedBases()
     {
-        var e = AutoTiers.Edits(Rules, new(), new[] { Unique("Headhunter", "Heavy Belt", 9000), Unique("Bad", "Heavy Belt", 1), Unique("Good", "Gloves", 900) }, 100, Known);
+        var e = AutoTiers.Edits(Rules, new(), new[] { Unique("Headhunter", "Heavy Belt", 9000), Unique("Bad", "Heavy Belt", 1), Unique("Good", "Gloves", 900) }, Money, Known);
         Assert.Equal(new[] { "Heavy Belt" }, e["uniques multispecialhigh"].Add);
         Assert.Equal(new[] { "Gloves" }, e["uniques t1"].Add);
         // Already in a tier of the right value, so it is not moved about.
-        Assert.False(AutoTiers.Edits(Rules, new(), new[] { Unique("Good", "Helm", 900) }, 100, Known).Any());
+        Assert.False(AutoTiers.Edits(Rules, new(), new[] { Unique("Good", "Helm", 900) }, Money, Known).Any());
         Assert.Equal(Tier.C, Place(new(), Unique("Worthless", "Ring", 0.01))["unique Ring"].Tier);
     }
 
@@ -112,9 +162,9 @@ public class AutoTierTests
         FilterRule a = Rules.Single(r => r.Key == "currency a"), c = Rules.Single(r => r.Key == "currency c");
         // Dragged back to the tier the filter has it in, which prices would undo if nothing was kept.
         FilterEditor.MoveItem(s.Rules, Rules, c, a, "Chaos Orb", always: true);
-        Assert.Equal(Tier.A, Place(s, Orb("Chaos Orb", 0.3))["Chaos Orb"].Tier);
+        Assert.Equal(Tier.A, Place(s, Orb("Chaos Orb", 1.5))["Chaos Orb"].Tier);
         FilterEditor.RemoveItem(s.Rules, a, "Chaos Orb", always: true);
-        Assert.False(Place(s, Orb("Chaos Orb", 0.3)).ContainsKey("Chaos Orb"));
+        Assert.False(Place(s, Orb("Chaos Orb", 1.5)).ContainsKey("Chaos Orb"));
         s = new() { Rules = { ["currency a"] = new() { State = RuleState.Hide } } };
         Assert.Equal((Tier.A, false), Place(s, Orb("Greater Chaos Orb", 11))["Greater Chaos Orb"]);
         Assert.Empty(s.Rules["currency a"].Add);

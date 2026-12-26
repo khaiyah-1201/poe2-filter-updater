@@ -22,8 +22,10 @@ public sealed class Settings
     public Dictionary<string, string> ItemTiers { get; set; } = new();
     /// <summary>Price the Ritual window. Off until the user turns it on, because it reads the screen.</summary>
     public bool RitualOverlay { get; set; }
-    /// <summary>Mark items worth at least this many Divine Orbs as ones to defer.</summary>
+    /// <summary>Mark items worth at least this many of RitualDeferIn as ones to defer.</summary>
     public double RitualDefer { get; set; } = 1;
+    /// <summary>Divine, Chaos or Exalted.</summary>
+    public string RitualDeferIn { get; set; } = Coins.InDivine;
     /// <summary>Virtual key code that scans again, for example after a reroll. F9 by default.</summary>
     public int RitualKey { get; set; } = 0x78;
     /// <summary>Scan again after a click on the reroll button, one picture per click.</summary>
@@ -32,15 +34,15 @@ public sealed class Settings
     public double RitualRerollWait { get; set; } = 1.5;
     /// <summary>Milliseconds the Ritual window gets to open before the picture is taken.</summary>
     public int RitualDelay { get; set; } = 450;
-    /// <summary>Show prices in Chaos Orbs instead of Exalted Orbs. Display only: tiers are measured in Divine Orbs.</summary>
+    /// <summary>Show prices in Chaos Orbs instead of Exalted Orbs. Display only.</summary>
     public bool ShowChaos { get; set; }
     /// <summary>Below this many listings a price is not trusted enough for the top tier.</summary>
     public int MinListings { get; set; } = 5;
-    // What an item has to be worth for each tier, in Divine Orbs.
-    public double AutoS { get; set; } = 1;
-    public double AutoA { get; set; } = 0.05;
-    public double AutoB { get; set; } = 0.01;
-    public double AutoC { get; set; } = 0.002;
+    // What an item has to be worth for each tier. S is in Divine Orbs, A in Coins.Second, B and C in Coins.Third.
+    public double TierSDivine { get; set; } = 1;
+    public double TierASecond { get; set; } = 1;
+    public double TierBThird { get; set; } = 3;
+    public double TierCThird { get; set; } = 1;
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -73,6 +75,7 @@ public sealed class Settings
             foreach (var e in s.Rules.Values) (e.Numbers, e.Add, e.Remove) = (e.Numbers ?? new(), e.Add ?? new(), e.Remove ?? new());
             s.ItemTiers ??= new();
             s.OwnRules = (s.OwnRules ?? new()).Where(r => r is not null).DistinctBy(r => r.Id).ToList();
+            if (!Coins.Units.Contains(s.RitualDeferIn)) s.RitualDeferIn = Coins.InDivine;
             s.RitualRerollWait = Math.Clamp(s.RitualRerollWait, 0.3, 5);
             s.RitualDelay = Math.Clamp(s.RitualDelay, 0, 3000);
             s.IntervalMinutes = Math.Clamp(s.IntervalMinutes, 30, 1440);

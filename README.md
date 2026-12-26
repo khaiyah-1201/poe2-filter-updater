@@ -20,7 +20,8 @@ result to your POE2 folder as `MarketFilter.filter`. Everything it has no price 
 
 The sidebar has three pages: **Filter**, **Ritual overlay** and **Prices**. The price list is split into categories,
 and the search box looks in the open one.
-The list beside the search box switches prices between Exalted and Chaos Orbs; the filter itself is not affected.
+**Value** is in Divine Orbs, in Chaos Orbs below 1 Divine, and in Exalted Orbs below 1 Chaos (the other way round while Exalted is worth more). The column beside it is all in Exalted or
+all in Chaos Orbs, which the list beside the search box chooses.
 **Supply** is how many are listed, or how many were traded for things sold in bulk such as currency.
 Closing the window keeps the app running next to the clock. Right-click its icon to quit.
 `POE2-Multitool.exe --once` does one update without a window.
@@ -67,15 +68,16 @@ their current price asks for, at every update:
 | Tier | Worth from | Uniques |
 |---|---|---|
 | S | 1 Divine | Tier 1 |
-| A | 0.05 Divine | Tier 2 |
-| B | 0.01 Divine | Tier 3 |
-| C | 0.002 Divine | Low value |
+| A | 1 Chaos | Tier 2 |
+| B | 3 Exalted | Tier 3 |
+| C | 1 Exalted | Low value |
 | D | less | Low value |
 
+Chaos and Exalted swap places while an Exalted Orb is worth more than a Chaos Orb, as early in a league.
 The tiers keep the look, sound and visibility they have in your filter, so an item that drops to a hidden tier is hidden.
 Items without a price stay where they are. Drag an item to another tier and it stays there; right-click it and
 choose **Let its price decide** to undo that. You can also right-click an item on the **Prices** page to choose its tier or hide it.
-A unique is chosen by its base, because that is all the game shows before it is identified. The values are `AutoS` to `AutoC`
+A unique is chosen by its base, because that is all the game shows before it is identified. The values are `TierSDivine` to `TierCThird`
 in `settings.json`. It needs a filter made by NeverSink or FilterBlade.
 
 ## Ritual overlay

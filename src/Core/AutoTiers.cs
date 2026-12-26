@@ -41,8 +41,19 @@ public static class AutoTiers
     /// <summary>The value a rule stands for, or null when it is not one of a set of price tiers.</summary>
     public static Tier? Of(FilterRule r) => r.Items is not null && !r.IsDecorator && (Kind(r) == "uniques" ? Uniques : Letters).TryGetValue(Name(r), out var t) ? t : null;
 
-    public static Tier Of(double divines, Settings s) =>
-        divines >= s.AutoS ? Tier.S : divines >= s.AutoA ? Tier.A : divines >= s.AutoB ? Tier.B : divines >= s.AutoC ? Tier.C : Tier.D;
+    public static Tier Of(double price, Coins coins, Settings s) =>
+        coins.AtLeast(price, s.TierSDivine, Coins.InDivine) ? Tier.S : coins.AtLeast(price, s.TierASecond, coins.Second) ? Tier.A
+        // Without a third orb to measure with, nothing is called cheap yet.
+        : coins.Third is not { } third || coins.AtLeast(price, s.TierBThird, third) ? Tier.B : coins.AtLeast(price, s.TierCThird, third) ? Tier.C : Tier.D;
+
+    /// <summary>Where the tiers start right now, in words.</summary>
+    public static string Limits(Coins c, Settings s, bool unique)
+    {
+        if (c.Divine <= 0) return "By price, once prices have been read";
+        var n = unique ? new[] { "tier 1", "tier 2", "tier 3", "low value" } : new[] { "S", "A", "B", "D" };
+        return $"By price: {n[0]} from {s.TierSDivine} Divine, {n[1]} from {s.TierASecond} {c.Second}, " + (c.Third is not { } third ? $"the rest {n[2]}"
+            : $"{n[2]} from {s.TierBThird} {third}, " + (unique ? "" : $"C from {s.TierCThird} {third}, ") + $"the rest {n[3]}");
+    }
 
     static IEnumerable<IGrouping<string, FilterRule>> Sets(IEnumerable<FilterRule> rules) =>
         rules.Where(r => Of(r) is not null).GroupBy(Kind).Where(g => g.Count() > 1);
@@ -51,10 +62,10 @@ public static class AutoTiers
     public static HashSet<string> CategoriesOf(IEnumerable<FilterRule> rules) => Sets(rules).Select(g => FilterLayout.Of(g.First()).Name).ToHashSet();
 
     /// <summary>The user's edits together with the moves that prices ask for. The user's own are left as they are.</summary>
-    public static Dictionary<string, RuleEdit> Edits(IReadOnlyList<FilterRule> rules, Settings s, IEnumerable<PricedItem> items, double divine, ISet<string> known)
+    public static Dictionary<string, RuleEdit> Edits(IReadOnlyList<FilterRule> rules, Settings s, IEnumerable<PricedItem> items, Coins coins, ISet<string> known)
     {
         var edits = new Dictionary<string, RuleEdit>(s.Rules);
-        if (divine <= 0) return edits;
+        if (coins.Divine <= 0) return edits;
         var sets = Sets(rules).ToDictionary(g => g.Key, g => g.ToList());
         var auto = sets.Where(p => !s.AutoOff.Contains(FilterLayout.Of(p.Value[0]).Name)).Select(p => p.Key).ToHashSet();
         var places = new Dictionary<string, FilterRule>();
@@ -86,7 +97,7 @@ public static class AutoTiers
 
             var unique = kind == "uniques";
             Tier? now = from is null ? null : Of(from);
-            var (tier, shared) = chosen ? (Enum.Parse<Tier>(choice!), false) : Worth(worth!, divine, s, now);
+            var (tier, shared) = chosen ? (Enum.Parse<Tier>(choice!), false) : Worth(worth!, coins, s, now);
             if (unique && tier > Tier.C) tier = Tier.C;
             if (now == tier) continue;
             var to = Best(sets[kind], tier, shared);
@@ -106,10 +117,10 @@ public static class AutoTiers
     }
 
     /// <summary>The tier an item's price asks for, and whether cheaper uniques share its base.</summary>
-    static (Tier Tier, bool Shared) Worth(List<PricedItem> items, double divine, Settings s, Tier? now)
+    static (Tier Tier, bool Shared) Worth(List<PricedItem> items, Coins coins, Settings s, Tier? now)
     {
         var best = items.MaxBy(i => i.Price)!;
-        Tier tier = Of(best.Price / divine, s), worst = Of(items.Min(i => i.Price) / divine, s);
+        Tier tier = Of(best.Price, coins, s), worst = Of(items.Min(i => i.Price), coins, s);
         // A handful of listings can be one person asking a silly price, so they cannot make it S, and cannot move an item down.
         // Other items have the prices they were really traded at.
         if (best.IsUnique && best.Listings < s.MinListings)

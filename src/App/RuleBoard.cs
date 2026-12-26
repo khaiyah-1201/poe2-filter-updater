@@ -100,9 +100,10 @@ sealed class RuleBoard : ScrollableControl
     /// <summary>Whether the search left nothing to show.</summary>
     public bool IsEmpty => rows.Count == 0;
 
-    // The user's edits with the moves by price, and what each item is worth in Divine Orbs.
+    // The user's edits with the moves by price, and what each item is worth in Exalted Orbs.
     Dictionary<string, RuleEdit> edits = new();
     Dictionary<string, double> worth = new();
+    Coins coins;
     HashSet<string> adjustable = new();
 
     void Gather()
@@ -110,8 +111,9 @@ sealed class RuleBoard : ScrollableControl
         all = settings.OwnRules.Select(FilterEditor.Blank).Concat(rules).ToList();
         adjustable = AutoTiers.CategoriesOf(rules);
         var prices = last();
-        edits = prices is null ? new(settings.Rules) : AutoTiers.Edits(rules, settings, prices.Items, prices.DivinePrice, art.Addresses.Keys.ToHashSet());
-        worth = prices is null ? new() : prices.Items.GroupBy(AutoTiers.Id).ToDictionary(g => g.Key, g => g.Max(i => i.Price) / prices.DivinePrice);
+        edits = prices is null ? new(settings.Rules) : AutoTiers.Edits(rules, settings, prices.Items, prices.Coins, art.Addresses.Keys.ToHashSet());
+        worth = prices is null ? new() : prices.Items.GroupBy(AutoTiers.Id).ToDictionary(g => g.Key, g => g.Max(i => i.Price));
+        coins = prices?.Coins ?? default;
     }
 
     public void Refill() { Gather(); Arrange(); }
@@ -239,9 +241,7 @@ sealed class RuleBoard : ScrollableControl
 
     const string OwnNote = "Goes before every other rule.";
 
-    string AutoHint(FilterCategory c) => c.OwnRules == OwnRule.Uniques
-        ? $"By price: tier 1 from {settings.AutoS} Divine, tier 2 from {settings.AutoA}, tier 3 from {settings.AutoB}, the rest low value"
-        : $"By price: S from {settings.AutoS} Divine, A from {settings.AutoA}, B from {settings.AutoB}, C from {settings.AutoC}, the rest D";
+    string AutoHint(FilterCategory c) => AutoTiers.Limits(coins, settings, c.Name == "Uniques");
 
     protected override void OnResize(EventArgs e) { base.OnResize(e); if (rules.Length > 0) Arrange(); }
     protected override void OnScroll(ScrollEventArgs e) { base.OnScroll(e); Invalidate(); }
@@ -482,7 +482,7 @@ sealed class RuleBoard : ScrollableControl
     string Worth(FilterRule r, string item)
     {
         var id = Id(r, item);
-        return (worth.TryGetValue(id, out var w) && w > 0 ? $"\n{w:0.####} Divine" : "") + (settings.ItemTiers.GetValueOrDefault(id) == AutoTiers.Hide ? "\nYou chose to hide this item" : "");
+        return (worth.TryGetValue(id, out var w) && w > 0 ? $"\n{coins.Text(w)}" : "") + (settings.ItemTiers.GetValueOrDefault(id) == AutoTiers.Hide ? "\nYou chose to hide this item" : "");
     }
 
     /// <summary>Opens or closes something without moving the clicked row, though what was open above it closes.</summary>

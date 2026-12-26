@@ -18,7 +18,8 @@ sealed class MainForm : Form
     readonly Label rareHelp = new();
 
     readonly Toggle ritual = new(), ritualReroll = new();
-    readonly DarkNumber ritualDefer = new() { Minimum = 0.01m, Maximum = 1000, DecimalPlaces = 2, Increment = 0.25m };
+    readonly DarkNumber ritualDefer = new() { Minimum = 0.1m, Maximum = 100000, DecimalPlaces = 1, AccessibleName = "Worth from" };
+    readonly DarkCombo ritualDeferIn = new();
     readonly DarkCombo ritualKey = new();
     readonly DarkNumber ritualWait = new() { Minimum = 0.3m, Maximum = 5, DecimalPlaces = 1, Increment = 0.1m };
     readonly RitualOverlay overlay = new();
@@ -61,17 +62,22 @@ sealed class MainForm : Form
         grid.Columns.Add("Name", "Item");
         grid.Columns.Add("Base", "Base type");
         grid.Columns.Add("Category", "Category");
-        grid.Columns.Add("Divine", "Divine");
+        grid.Columns.Add("Value", "Value");
         grid.Columns.Add("Orb", "Exalted");
         grid.Columns.Add("Listings", "Supply");
         grid.Columns.Add("Tier", "Tier");
         grid.Columns["Tier"].FillWeight = 45;
-        foreach (var c in new[] { "Divine", "Orb", "Listings" })
+        foreach (var c in new[] { "Value", "Orb", "Listings" })
         {
             grid.Columns[c].FillWeight = 45;
             grid.Columns[c].DefaultCellStyle.Alignment = grid.Columns[c].HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight;
         }
-        grid.Columns["Divine"].DefaultCellStyle.Format = "N2";
+        // Keeps the number behind it, so that sorting goes by worth and not by text.
+        grid.CellFormatting += (_, e) =>
+        {
+            if (last is null || e.ColumnIndex != grid.Columns["Value"].Index || e.Value is not double price) return;
+            (e.Value, e.FormattingApplied) = (last.Coins.Text(price), true);
+        };
         grid.Columns["Listings"].DefaultCellStyle.Format = "N0";
         grid.Columns["Category"].FillWeight = 60;
 
@@ -85,7 +91,7 @@ sealed class MainForm : Form
             Row("Start with Windows", "Opens next to the clock when you sign in.", startup)));
         var ritualPage = Page("Ritual overlay", "Shows prices on the Ritual rewards and frames the ones worth deferring.",
             Row("Show what to defer", "Open the Ritual window with its key and the prices appear.", ritual),
-            Row("Worth from", "Frame items from this many Divine Orbs.", ritualDefer, 90),
+            Row("Worth from", "Frame items that are worth at least this much.", ritualDeferIn, 100, new Field(ritualDefer, 90)),
             Row("Rescan key", "Reads the window again, or for the first time if you opened it with the mouse.", ritualKey, 90),
             Row("Rescan when I click reroll", "Your click on the reroll button reads the new items.", ritualReroll),
             Row("Wait after reroll", "Seconds. Raise it if items are read before they have all appeared.", ritualWait, 90));
@@ -115,7 +121,9 @@ sealed class MainForm : Form
         ritual.Checked = settings.RitualOverlay;
         ritualReroll.Checked = settings.RitualRescanOnReroll;
         ritualWait.Value = (decimal)settings.RitualRerollWait;
-        ritualDefer.Value = (decimal)Math.Clamp(settings.RitualDefer, 0.01, 1000);
+        ritualDefer.Value = (decimal)Math.Clamp(settings.RitualDefer, 0.1, 100000);
+        ritualDeferIn.Items.AddRange(Coins.Units);
+        ritualDeferIn.SelectedItem = settings.RitualDeferIn;
         foreach (var k in new[] { Keys.F5, Keys.F6, Keys.F7, Keys.F9, Keys.F10, Keys.F11, Keys.F12 }) ritualKey.Items.Add(k);
         if (!ritualKey.Items.Contains((Keys)settings.RitualKey)) ritualKey.Items.Add((Keys)settings.RitualKey);
         ritualKey.SelectedItem = (Keys)settings.RitualKey;
@@ -139,13 +147,13 @@ sealed class MainForm : Form
             settings.ShowChaos = orb.SelectedIndex == 1;
             settings.Save();
             if (!busy) ShowRate();
-            if (RitualPrices() is { } p) overlay.SetPrices(p);
             FillGrid();
         };
         ritual.CheckedChanged += (_, _) => RitualChanged();
         ritualWait.ValueChanged += (_, _) => RitualChanged();
         ritualReroll.CheckedChanged += (_, _) => RitualChanged();
         ritualDefer.ValueChanged += (_, _) => RitualChanged();
+        ritualDeferIn.SelectedIndexChanged += (_, _) => RitualChanged();
         ritualKey.SelectedIndexChanged += (_, _) => RitualChanged();
         rares.SelectedIndexChanged += (_, _) => SaveSettings();
         startup.CheckedChanged += (_, _) => SetStartup();
@@ -204,11 +212,13 @@ sealed class MainForm : Form
 
     void RitualChanged()
     {
+        if (loading) return;
         // Only affects the overlay, so it applies at once and needs no update.
         settings.RitualOverlay = ritual.Checked;
         settings.RitualRescanOnReroll = ritualReroll.Checked;
         settings.RitualRerollWait = (double)ritualWait.Value;
         settings.RitualDefer = (double)ritualDefer.Value;
+        settings.RitualDeferIn = (string)ritualDeferIn.SelectedItem!;
         settings.RitualKey = (int)(Keys)ritualKey.SelectedItem!;
         settings.Save();
         if (RitualPrices() is { } p) overlay.SetPrices(p);
@@ -218,16 +228,23 @@ sealed class MainForm : Form
 
     void ApplyRitual()
     {
-        ritualDefer.Enabled = ritualKey.Enabled = ritualReroll.Enabled = ritualWait.Enabled = ritual.Checked;
+        ritualDefer.Enabled = ritualDeferIn.Enabled = ritualKey.Enabled = ritualReroll.Enabled = ritualWait.Enabled = ritual.Checked;
         if (!ritual.Checked) { overlay.Stop(); return; }
         overlay.Start(GameFolder.RitualKeys(), settings.RitualKey, settings.RitualDelay, settings.RitualRescanOnReroll, (int)(settings.RitualRerollWait * 1000));
     }
 
-    RitualPrices? RitualPrices()
+    RitualPrices? RitualPrices() => last is null ? null : new(last.Coins, settings.RitualDefer, settings.RitualDeferIn, settings.MinListings);
+
+    /// <summary>Half a Divine Orb is easier to read in a smaller orb, and can only be converted once there are prices.</summary>
+    void WholeDefer()
     {
-        if (last is null) return null;
-        var (unit, rate) = last.Unit(settings.ShowChaos);
-        return new(last.DivinePrice, unit, rate, settings.RitualDefer, settings.MinListings);
+        var (amount, unit) = last!.Coins.Whole(settings.RitualDefer, settings.RitualDeferIn);
+        if (unit == settings.RitualDeferIn) return;
+        loading = true;
+        (ritualDefer.Value, ritualDeferIn.SelectedItem) = ((decimal)amount, unit);
+        loading = false;
+        (settings.RitualDefer, settings.RitualDeferIn) = (amount, unit);
+        settings.Save();
     }
 
     bool preparing;
@@ -310,6 +327,7 @@ sealed class MainForm : Form
             last = await new Updater(client).Run(settings, new Progress<string>(t => { if (busy) status.Text = t; }));
             Log.Add(Log.Describe(last));
             checkedAt = DateTime.Now;
+            WholeDefer();
             editor.PricesChanged();
             ShowRate();
             SetTabs(Categories.Tabs(last.Items));
@@ -551,9 +569,8 @@ sealed class MainForm : Form
     void ShowRate()
     {
         if (last is null) return;
-        var (name, rate) = last.Unit(settings.ShowChaos);
-        status.Text = $"{last.League}, 1 Divine = {last.DivinePrice / rate:N0} {name}. Checked {checkedAt:HH:mm}." +
-            (settings.ShowChaos && name != "Chaos" ? " No Chaos Orb price yet." : "");
+        var c = last.Coins;
+        status.Text = $"{last.League}, 1 Divine = " + (c.Third is { } third ? $"{c.Divine / c.Worth(c.Second):N0} {c.Second}, 1 {c.Second} = {c.Worth(c.Second) / c.Worth(third):N1} {third}" : $"{c.Divine:N0} Exalted. No Chaos Orb price yet") + $". Checked {checkedAt:HH:mm}.";
     }
 
     void FillGrid()
@@ -573,7 +590,7 @@ sealed class MainForm : Form
         var rows = shown.OrderByDescending(i => i.Price).Select(i =>
         {
             var row = new DataGridViewRow { Height = Theme.Px(30) };
-            row.CreateCells(grid, i.Name, i.IsUnique ? i.BaseType : "", Categories.Label(i.Category), i.Price / last.DivinePrice, i.Price / rate, i.Listings);
+            row.CreateCells(grid, i.Name, i.IsUnique ? i.BaseType : "", Categories.Label(i.Category), i.Price, i.Price / rate, i.Listings);
             row.Tag = i;
             ShowTier(row, i);
             return row;

@@ -5,20 +5,12 @@ using System.Text;
 namespace Poe2Multitool;
 
 /// <summary>What the overlay needs to turn an item into a price.</summary>
-sealed record RitualPrices(double Divine, string Unit, double Rate, double Defer, int MinListings)
+sealed record RitualPrices(Coins Coins, double Defer, string DeferIn, int MinListings)
 {
-    public double Worth(PricedItem i) => Divine > 0 ? i.Price / Divine : 0;
-    public bool ShouldDefer(PricedItem i) => Worth(i) >= Defer;
+    public bool ShouldDefer(PricedItem i) => Coins.AtLeast(i.Price, Defer, DeferIn);
 
-    public string Text(PricedItem i)
-    {
-        // Few listings make a price a guess.
-        var about = i.Listings < MinListings ? "~" : "";
-        if (Worth(i) >= 1) return $"{about}{Number(Worth(i))} div";
-        return $"{about}{Number(i.Price / Rate)} {(Unit == "Chaos" ? "c" : "ex")}";
-    }
-
-    static string Number(double v) => v >= 10 ? v.ToString("N0") : v >= 0.1 ? v.ToString("0.#") : "<0.1";
+    // Few listings make a price a guess.
+    public string Text(PricedItem i) => (i.Listings < MinListings ? "~" : "") + Coins.Short(i.Price);
 }
 
 /// <summary>
@@ -406,7 +398,7 @@ sealed class RitualOverlay : Form
         if (lines.Count == 0)
         {
             row.Y += line;
-            TextRenderer.DrawText(g, $"Nothing here is worth {prices.Defer:0.##}+ Divine", text, row, Color.Silver, Dark, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, $"Nothing here is worth {prices.Defer:0.##}+ {prices.DeferIn}", text, row, Color.Silver, Dark, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
         foreach (var (name, price) in lines)
         {
