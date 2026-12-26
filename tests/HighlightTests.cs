@@ -74,6 +74,24 @@ public class EditedStyleTests
     }
 
     [Fact]
+    public void TheOldStyleSettingBecomesEditedLabels()
+    {
+        var s = System.Text.Json.JsonSerializer.Deserialize<Settings>("{\"Highlight\":\"Dark\"}")!;
+        s.Styles["A item"] = Mine;
+        var before = FilterWriter.Write(Everything, 100, s, "");
+        s.KeepOldStyle();
+        Assert.Equal(8, s.Styles.Count);
+        Assert.Equal(Mine, s.Styles["A item"]);
+        Assert.Equal(before, FilterWriter.Write(Everything, 100, s, ""));
+        Assert.DoesNotContain("\"Highlight\"", System.Text.Json.JsonSerializer.Serialize(s));
+        var match = new Settings();
+        match.KeepOldStyle();
+        Assert.Empty(match.Styles);
+    }
+
+    static readonly Rule[] Everything = Highlights.Tiers.SelectMany(t => new[] { true, false }.Select(u => new Rule(t, $"{t}{u}", u, null, 100, false, ""))).ToArray();
+
+    [Fact]
     public void BuiltInStylesAreValid()
     {
         foreach (var style in new[] { HighlightStyle.Dark, HighlightStyle.Bright })

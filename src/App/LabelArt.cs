@@ -5,46 +5,8 @@ namespace Poe2Multitool;
 /// <summary>Draws labels about the way the game does.</summary>
 static class LabelArt
 {
-    public static readonly Color Ground = Theme.Side;
     // The game draws labels without a background colour on see-through black.
     static readonly Color GameBack = Color.FromArgb(240, 0, 0, 0);
-
-    /// <summary>Draws a label in the middle, with its map icon to the left and its beam above.</summary>
-    public static void Draw(Graphics g, Rectangle r, RuleLook s, string name, float scale)
-    {
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        var unit = Theme.Body.Height;
-        var iconAt = unit * 1.3f;
-        if (s.Icon?.Split(' ') is { Length: 3 } icon)
-        {
-            var d = unit * (icon[0] switch { "0" => 1.5f, "1" => 1.15f, _ => 0.8f });
-            using var fill = new SolidBrush(Named(icon[1]));
-            using var path = Shape(icon[2], new RectangleF(r.X + iconAt - d / 2, r.Y + (r.Height - d) / 2, d, d));
-            g.FillPath(fill, path);
-        }
-
-        using var f = new Font("Georgia", (s.Font ?? 32) * scale);
-        var size = TextRenderer.MeasureText(g, name, f);
-        var box = new Rectangle(0, 0, Math.Min(size.Width + unit, r.Width - 2), Math.Min(size.Height + unit / 3, r.Height - 4));
-        box.X = r.X + (r.Width - box.Width) / 2;
-        box.Y = r.Y + (r.Height - box.Height) / 2;
-        if (s.Effect is { } effect)
-        {
-            var parts = effect.Split(' ');
-            using var pen = new Pen(Color.FromArgb(150, Named(parts[0])), Math.Max(3, unit / 4)) { DashStyle = parts.Length > 1 ? DashStyle.Dot : DashStyle.Solid };
-            g.DrawLine(pen, box.X + box.Width / 2, r.Y, box.X + box.Width / 2, box.Y);
-        }
-        g.SmoothingMode = SmoothingMode.None;
-        using (var fill = new SolidBrush(s.Back is null ? GameBack : Parse(s.Back))) g.FillRectangle(fill, box);
-        if (s.Border is not null)
-        {
-            using var pen = new Pen(Parse(s.Border), 2);
-            g.DrawRectangle(pen, box);
-        }
-        using var brush = new SolidBrush(s.Text is null ? Color.FromArgb(200, 200, 200) : Parse(s.Text));
-        using var centre = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
-        g.DrawString(name, f, brush, box, centre);
-    }
 
     /// <summary>A label filling a set place, to compare rules side by side.</summary>
     public static void Tile(Graphics g, Rectangle r, RuleLook s, string name, bool faded)

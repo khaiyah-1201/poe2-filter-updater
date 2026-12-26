@@ -34,7 +34,7 @@ public sealed class Highlights
 
     public static string Key(Tier tier, bool unique) => $"{tier} {(unique ? "unique" : "item")}";
 
-    /// <summary>The same look with the user's own labels in place. Labels they did not edit keep following the chosen style.</summary>
+    /// <summary>The same look with the user's own labels in place. Labels they did not edit keep following the filter.</summary>
     public Highlights With(IReadOnlyDictionary<string, LabelStyle>? edited)
     {
         LabelStyle[] Apply(LabelStyle[] from, bool unique) => Tiers.Select((t, n) =>
@@ -77,56 +77,20 @@ public sealed class Highlights
     {
         HighlightStyle.Bright => Bright,
         HighlightStyle.Dark => Dark,
-        _ => Match(baseFilter)
+        _ => Match(FilterEditor.Read(baseFilter))
     };
 
     // Works for any colours made with FilterBlade, since it reads them instead of knowing them.
     // Tiers the filter does not have keep the dark look.
-    static Highlights Match(string filter)
+    public static Highlights Match(IEnumerable<FilterRule> filter)
     {
-        var found = ReadStyles(filter);
+        var wanted = UniqueTags.Concat(ItemTags).ToHashSet();
+        var found = new Dictionary<string, LabelStyle>();
+        foreach (var r in filter)
+            if (wanted.Contains(r.Key) && r.Look is { Text: { } text } l)
+                found[r.Key] = new(l.Font ?? 40, text, l.Border ?? text, l.Back, l.Sound, l.Effect, l.Icon);
         LabelStyle[] Pick(string[] tags, bool unique) =>
             Tiers.Select((t, n) => found.TryGetValue(tags[n], out var s) ? s : Dark.For(t, unique)).ToArray();
         return new(Pick(UniqueTags, true), Pick(ItemTags, false));
-    }
-
-    static readonly Regex Header = new(@"^#?(?:Show|Hide)\b.*?\$type->(\S+) \$tier->(\S+)");
-
-    static Dictionary<string, LabelStyle> ReadStyles(string filter)
-    {
-        var wanted = UniqueTags.Concat(ItemTags).ToHashSet();
-        var styles = new Dictionary<string, LabelStyle>();
-        string? tag = null;
-        var actions = new Dictionary<string, string>();
-
-        void Finish()
-        {
-            if (tag is not null && actions.TryGetValue("SetTextColor", out var text))
-                styles[tag] = new(
-                    actions.TryGetValue("SetFontSize", out var f) && int.TryParse(f, out var size) ? size : 40,
-                    text, actions.GetValueOrDefault("SetBorderColor") ?? text, actions.GetValueOrDefault("SetBackgroundColor"),
-                    actions.GetValueOrDefault("PlayAlertSound"), actions.GetValueOrDefault("PlayEffect"), actions.GetValueOrDefault("MinimapIcon"));
-            tag = null;
-            actions.Clear();
-        }
-
-        foreach (var raw in filter.Split('\n'))
-        {
-            var line = raw.TrimEnd('\r');
-            if (Header.Match(line) is { Success: true } m)
-            {
-                Finish();
-                var key = $"{m.Groups[1].Value} {m.Groups[2].Value}";
-                if (wanted.Contains(key)) tag = key;
-            }
-            else if (line.Trim() == "") Finish();
-            else if (tag is not null)
-            {
-                var parts = line.TrimStart('#').Trim().Split(' ', 2);
-                if (parts.Length == 2) actions[parts[0]] = parts[1].Split('#')[0].Trim();
-            }
-        }
-        Finish();
-        return styles;
     }
 }

@@ -12,11 +12,10 @@ sealed class MainForm : Form
 
     readonly Settings settings = Settings.Load();
     readonly PriceClient client = new();
-    readonly DarkCombo league = new(), baseFilter = new(), rares = new(), look = new();
+    readonly DarkCombo league = new(), baseFilter = new(), rares = new();
     readonly DarkNumber interval = new() { Minimum = 30, Maximum = 1440, Increment = 30 };
-    readonly DarkButton editStyles = new() { Text = "Edit styles..." };
     readonly Toggle startup = new();
-    readonly Label rareHelp = new(), editedCount = new();
+    readonly Label rareHelp = new();
 
     readonly Toggle ritual = new(), ritualReroll = new();
     readonly DarkNumber ritualDefer = new() { Minimum = 0.01m, Maximum = 1000, DecimalPlaces = 2, Increment = 0.25m };
@@ -52,7 +51,7 @@ sealed class MainForm : Form
             var u = new Updater(client);
             return (await u.LeveledFilter(settings), await u.KnownItems());
         }, text => { if (!busy) status.Text = text; },
-            id => settings.ItemTiers.TryGetValue(id, out var c) ? c != Tiering.ByFilter : tiers.TryGetValue(id, out var t) && t < Tier.None,
+            PlacedItems,
             id => worth.GetValueOrDefault(id));
         Text = "POE2-Multitool";
         Theme.Apply(this);
@@ -83,7 +82,6 @@ sealed class MainForm : Form
             Row("League", "", league, 300),
             Row("Build on filter", "Everything without a price keeps this filter's look.", baseFilter, 300),
             Row("Rare strictness", rareHelp, rares, 300),
-            Row("Highlight style", editedCount, look, 170, editStyles),
             Row("Update every", "Minutes between price checks while the app is running.", interval, 90),
             Row("Start with Windows", "Opens next to the clock when you sign in.", startup)));
         var ritualPage = Page("Ritual overlay", "Shows prices on the Ritual rewards and frames the ones worth deferring.",
@@ -115,8 +113,6 @@ sealed class MainForm : Form
         interval.Value = settings.IntervalMinutes;
         rares.Items.Add(RaresFromFilter);
         rares.Items.AddRange(RareStrictness.Levels);
-        look.Items.AddRange(new object[] { "Match my filter", "Dark", "Bright" });
-        look.SelectedIndex = (int)settings.Highlight;
         ritual.Checked = settings.RitualOverlay;
         ritualReroll.Checked = settings.RitualRescanOnReroll;
         ritualWait.Value = (decimal)settings.RitualRerollWait;
@@ -137,7 +133,6 @@ sealed class MainForm : Form
 
         league.SelectedIndexChanged += (_, _) => SaveSettings();
         baseFilter.SelectedIndexChanged += (_, _) => SaveSettings();
-        look.SelectedIndexChanged += (_, _) => SaveSettings();
         interval.ValueChanged += (_, _) => SaveSettings();
         orb.SelectedIndexChanged += (_, _) =>
         {
@@ -157,12 +152,10 @@ sealed class MainForm : Form
         startup.CheckedChanged += (_, _) => SetStartup();
         search.TextChanged += (_, _) => FillGrid();
         update.Click += async (_, _) => await RunUpdate();
-        editStyles.Click += async (_, _) => await EditStyles();
         timer.Tick += async (_, _) => await RunUpdate();
         timer.Interval = settings.IntervalMinutes * 60_000;
         timer.Start();
         ShowRareHelp();
-        ShowEditedCount();
         loading = false;
 
         // Runs even when the window never opens (started in the tray).
@@ -204,7 +197,6 @@ sealed class MainForm : Form
         if (baseFilter.SelectedItem is FilterFile f) settings.BaseFilter = f.Path;
         settings.RareStrictness = rares.SelectedIndex > 0 ? rares.SelectedIndex - 1 : null;
         ShowRareHelp();
-        settings.Highlight = (HighlightStyle)look.SelectedIndex;
         settings.IntervalMinutes = (int)interval.Value;
         timer.Interval = settings.IntervalMinutes * 60_000;
         settings.Save();
@@ -281,36 +273,6 @@ sealed class MainForm : Form
         }
     }
 
-    void ShowEditedCount()
-    {
-        var n = settings.Styles.Count(p => p.Value is { IsValid: true });
-        editedCount.Text = n == 0 ? "" : n == 1 ? "1 label edited" : $"{n} labels edited";
-    }
-
-    async Task EditStyles()
-    {
-        editStyles.Enabled = false;
-        try
-        {
-            var style = Highlights.Create(settings.Highlight, await new Updater(client).BaseFilter(settings));
-            using var editor = new StyleEditor(settings, style);
-            if (editor.ShowDialog(this) != DialogResult.OK) return;
-            settings.Styles = editor.Result;
-            settings.Save();
-            ShowEditedCount();
-        }
-        catch (Exception e)
-        {
-            Log.Add("Could not edit styles: " + e.Message);
-            status.Text = "Could not edit styles. " + e.Message;
-            return;
-        }
-        finally { editStyles.Enabled = true; }
-        // An update already running may have read the old styles.
-        while (busy) await Task.Delay(200);
-        await RunUpdate();
-    }
-
     void ShowRareHelp()
     {
         var file = (baseFilter.SelectedItem as FilterFile)?.Path;
@@ -351,6 +313,7 @@ sealed class MainForm : Form
             tiers = last.Rules.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.Min(r => r.Tier));
             worth = last.Items.GroupBy(Tiering.IdOf).ToDictionary(g => g.Key, g => g.Max(i => i.Price));
             checkedAt = DateTime.Now;
+            editor.PricesChanged();
             ShowRate();
             SetTabs(Categories.Tabs(last.Items));
             FillGrid();
@@ -503,6 +466,8 @@ sealed class MainForm : Form
         orb.Margin = Padding.Empty;
         top.Controls.Add(orb);
         page.Controls.Add(grid);
+        // Tiers can be changed in the editor too.
+        page.VisibleChanged += (_, _) => { if (page.Visible) ShowTiers(); };
         page.Controls.Add(new Label { Dock = DockStyle.Bottom, Height = Theme.Px(24), ForeColor = Theme.Dim, Font = Theme.Small, TextAlign = ContentAlignment.BottomLeft, Text = "Right-click an item to choose its tier in your filter, or hide it." });
         grid.CellMouseDown += (_, e) =>
         {
@@ -544,13 +509,29 @@ sealed class MainForm : Form
         if (choice is null) settings.ItemTiers.Remove(id);
         else settings.ItemTiers[id] = choice;
         settings.Save();
-        foreach (DataGridViewRow row in grid.Rows)
-            if (row.Tag is PricedItem i && Tiering.IdOf(i) == id) ShowTier(row, i);
+        ShowTiers();
+        editor.PricesChanged();
         if (!busy) status.Text = "Your changes are saved. Press Update now to write them to the filter.";
     }
 
     Dictionary<string, Tier> tiers = new();
     Dictionary<string, double> worth = new();
+
+    /// <summary>Each item's price tier, with the user's choices in place of the market's.</summary>
+    Dictionary<string, Tier> PlacedItems()
+    {
+        var placed = new Dictionary<string, Tier>(tiers);
+        foreach (var (id, choice) in settings.ItemTiers)
+            if (Enum.TryParse<Tier>(choice, out var t)) placed[id] = t;
+            else placed.Remove(id);
+        return placed;
+    }
+
+    void ShowTiers()
+    {
+        foreach (DataGridViewRow row in grid.Rows)
+            if (row.Tag is PricedItem i) ShowTier(row, i);
+    }
 
     void ShowTier(DataGridViewRow row, PricedItem item)
     {

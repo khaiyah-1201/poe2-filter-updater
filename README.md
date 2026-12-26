@@ -67,17 +67,14 @@ Changes are saved as you make them and written with the next update. They are ke
 so they stay when prices or the filter itself change. A rule whose look or visibility you edited goes before price highlights
 for the items it lists. **Reset this rule** and **Reset all** undo your changes. It needs a filter made by NeverSink or FilterBlade.
 
-To set one priced item by hand, right-click it on the **Prices** page and choose a tier or **Hide**.
+To set one priced item by hand, right-click it on the **Prices** page, or under **Price Highlights** in the editor, and choose a tier or **Hide**.
 A unique is chosen by its base, because that is all the game shows before it is identified.
 
-## Highlight style
+## Price highlights
 
-**Match my filter** copies the colours, sounds, beams and icons your NeverSink or FilterBlade filter uses
-for its own value tiers, so the market highlights blend in with any style, dark mode included. **Dark** puts
-every tier on a dark background. **Bright** uses filled, high-contrast labels.
-
-**Edit styles...** changes the colours, text size, sound, beam and map icon of each value tier, with a live
-preview. Labels you edit keep your look; the others keep following the chosen style.
+**Price Highlights** is the first category in the editor: the labels for items worth at least the value of each tier.
+They start out looking like your filter's own tiers, so they blend in with any style. Click the palette to change one,
+or drag an item to keep it in another tier whatever it costs.
 
 ## Ritual overlay
 

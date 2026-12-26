@@ -5,7 +5,7 @@ sealed class RuleDetail : TableLayoutPanel
 {
     sealed record StateChoice(RuleState State, string Text) { public override string ToString() => Text; }
 
-    readonly LookPanel look = new(optional: true);
+    readonly LookPanel look = new();
     readonly Label about = new() { AutoSize = true, MaximumSize = new Size(Theme.Px(240), 0), ForeColor = Theme.Dim, Font = Theme.Small, Margin = new Padding(0, 0, 0, Theme.Px(6)) };
     readonly DarkCombo state = new() { Width = Theme.Px(230), AccessibleName = "What this rule does", Margin = new Padding(0, 0, 0, Theme.Px(6)) };
     readonly TableLayoutPanel numbers = new() { AutoSize = true, ColumnCount = 2, Margin = Padding.Empty };
@@ -42,13 +42,15 @@ sealed class RuleDetail : TableLayoutPanel
     /// <param name="was">The rule as the filter has it.</param>
     /// <param name="now">The rule with the user's changes.</param>
     /// <param name="own">The name of a rule the user added, or null.</param>
-    public void Fill(FilterRule was, FilterRule now, string? own, bool edited, string note)
+    public void Fill(FilterRule was, FilterRule now, string? own, bool edited, string note, bool price = false)
     {
         var other = this.was?.Key != was.Key;
         this.was = was;
         filling = true;
         SuspendLayout();
         nameField.Visible = own is not null;
+        state.Visible = !price;
+        look.Optional = !price;
         if (own is not null && name.Text != own) name.Text = own;
         state.Items.Clear();
         if (was.IsDecorator) state.Items.AddRange(new object[] { new StateChoice(was.State == RuleState.Off ? RuleState.Show : was.State, "On"), new StateChoice(RuleState.Off, "Off") });

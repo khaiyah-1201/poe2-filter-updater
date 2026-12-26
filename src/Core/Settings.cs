@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Poe2Multitool;
 
@@ -12,9 +13,10 @@ public sealed class Settings
     public int IntervalMinutes { get; set; } = 60;
     /// <summary>Index into RareStrictness.Levels. Null leaves the base filter's rare rules as they are.</summary>
     public int? RareStrictness { get; set; }
-    /// <summary>Look of the market highlights.</summary>
+    /// <summary>What older versions called the highlight style. Only read, by KeepOldStyle.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public HighlightStyle Highlight { get; set; }
-    /// <summary>Labels edited by the user, by Highlights.Key. They replace that label of the highlight style.</summary>
+    /// <summary>Labels edited by the user, by Highlights.Key. The others look like the filter's own tiers.</summary>
     public Dictionary<string, LabelStyle> Styles { get; set; } = new();
     /// <summary>The user's changes to the rules of the filter they build on, by the rule's tag.</summary>
     public Dictionary<string, RuleEdit> Rules { get; set; } = new();
@@ -65,6 +67,16 @@ public sealed class Settings
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // stays where it is and keeps working
     }
 
+    /// <summary>The highlight style is no longer a setting. Labels it gave a look of their own keep it, as if edited by hand.</summary>
+    public void KeepOldStyle()
+    {
+        if (Highlight == HighlightStyle.MatchFilter) return;
+        var look = Highlights.Create(Highlight, "").With(Styles);
+        foreach (var tier in Highlights.Tiers)
+            foreach (var unique in new[] { true, false }) Styles[Highlights.Key(tier, unique)] = look.For(tier, unique);
+        Highlight = HighlightStyle.MatchFilter;
+    }
+
     static string FilePath => Path.Combine(Folder, "settings.json");
 
     public static Settings Load()
@@ -73,6 +85,7 @@ public sealed class Settings
         {
             var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
             s.Styles ??= new();
+            s.KeepOldStyle();
             s.Rules = (s.Rules ?? new()).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value);
             foreach (var e in s.Rules.Values) (e.Numbers, e.Add, e.Remove) = (e.Numbers ?? new(), e.Add ?? new(), e.Remove ?? new());
             s.ItemTiers ??= new();

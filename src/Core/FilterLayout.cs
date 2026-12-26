@@ -14,9 +14,12 @@ public static class FilterLayout
 {
     const string Rewards = "Currency & Rewards", Endgame = "Endgame (level 65+)", Campaign = "Campaign (level 1-64)", Rest = "Miscellaneous";
 
+    public const string PriceHighlights = "Price Highlights";
+
     // The first category whose type fits wins, so the narrower ones come first where two could.
     public static readonly IReadOnlyList<FilterCategory> Categories = new FilterCategory[]
     {
+        new(Rewards, PriceHighlights, "Divine Orb", new[] { "price" }),
         new(Rewards, "Currency", "Exalted Orb", new[] { "=currency" }, OwnRule.Items),
         new(Rewards, "Campaign & Exotic Currencies", "Omen of Light", new[] { "currency->leveling", "currency->emotions", "currency->catalysts", "currency->essence", "currency->omen", "specialcurrency" }, OwnRule.Items),
         new(Rewards, "Socketables", "Iron Rune", new[] { "sockets" }, OwnRule.Items),
@@ -35,7 +38,7 @@ public static class FilterLayout
 
     static readonly Dictionary<string, string> Kinds = new()
     {
-        ["currency->leveling"] = "Campaign currency", ["currency->emotions"] = "Distilled emotions", ["currency->catalysts"] = "Catalysts", ["currency->essence"] = "Essences",
+        ["price->unique"] = "Uniques", ["price->item"] = "Items, gems and stacks", ["currency->leveling"] = "Campaign currency", ["currency->emotions"] = "Distilled emotions", ["currency->catalysts"] = "Catalysts", ["currency->essence"] = "Essences",
         ["currency->omen"] = "Omens", ["currency->splinter"] = "Splinters", ["specialcurrency->wombgifts"] = "Wombgifts", ["sockets->general"] = "Runes and soul cores",
         ["gems->lineage"] = "Lineage gems", ["gems->special"] = "Special gems", ["gems->uncut"] = "Uncut gems", ["gems"] = "Other gems",
         ["xenotiering"] = "New league items", ["legacytemp"] = "Other league items", ["verisium"] = "Verisium",

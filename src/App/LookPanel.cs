@@ -14,7 +14,7 @@ sealed class LookPanel : TableLayoutPanel
     readonly DarkCombo sound = Pick("Sound", 110), beam = Pick("Beam", 110), shape = Pick("Map icon", 130), iconColour = Pick("Map icon colour", 90), iconSize = Pick("Map icon size", 90);
     readonly DarkNumber volume = new() { Maximum = LabelStyle.MaxVolume, Increment = 25, AccessibleName = "Volume" };
     readonly Toggle dropOnly = new() { Text = "Only while it drops", Anchor = AnchorStyles.Left };
-    readonly bool optional;
+    bool optional = true;
     bool filling;
     // A size the rule does not set stays unset until the user picks one.
     bool ownFont;
@@ -22,10 +22,16 @@ sealed class LookPanel : TableLayoutPanel
     /// <summary>Raised when the user changes something, not when Value is set.</summary>
     public event Action? Changed;
 
-    /// <param name="optional">Whether text, border and size can be left to other rules.</param>
-    public LookPanel(bool optional)
+    /// <summary>Whether text, border and size can be left to other rules.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool Optional
     {
-        this.optional = optional;
+        get => optional;
+        set => ownText.Visible = ownBorder.Visible = optional = value;
+    }
+
+    public LookPanel()
+    {
         AutoSize = true;
         ColumnCount = 2;
         Margin = Padding.Empty;
@@ -44,8 +50,8 @@ sealed class LookPanel : TableLayoutPanel
             line.Controls.AddRange(controls);
             Controls.Add(line);
         }
-        Row("Text", optional ? new Control[] { text, ownText } : new Control[] { text });
-        Row("Border", optional ? new Control[] { border, ownBorder } : new Control[] { border });
+        Row("Text", text, ownText);
+        Row("Border", border, ownBorder);
         Row("Background", back, ownBack);
         Row("Text size", new Field(font, 80));
         Row("Sound", sound, new Label { Text = "Volume", AutoSize = true, Anchor = AnchorStyles.Left }, new Field(volume, 80));
