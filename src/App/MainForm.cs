@@ -12,33 +12,28 @@ sealed class MainForm : Form
 
     readonly Settings settings = Settings.Load();
     readonly PriceClient client = new();
-    readonly ComboBox league = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
-    readonly ComboBox baseFilter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
-    readonly NumericUpDown interval = new() { Minimum = 30, Maximum = 1440, Increment = 30, Width = 70 };
-    readonly ComboBox rares = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
-    readonly ComboBox look = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
-    readonly Button editStyles = new() { Text = "Edit styles...", AutoSize = true };
-    readonly Label editedCount = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
-    readonly CheckBox ritual = new() { Text = "Show what to defer", AutoSize = true, Anchor = AnchorStyles.Left };
-    readonly NumericUpDown ritualDefer = new() { Minimum = 0.01m, Maximum = 1000, DecimalPlaces = 2, Increment = 0.25m, Width = 75, AccessibleName = "Defer from this many Divine" };
-    readonly ComboBox ritualKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 60, AccessibleName = "Rescan key" };
-    readonly CheckBox ritualReroll = new() { Text = "Rescan when I click reroll", AutoSize = true, Anchor = AnchorStyles.Left };
-    readonly NumericUpDown ritualWait = new() { Minimum = 0.3m, Maximum = 5, DecimalPlaces = 1, Increment = 0.1m, Width = 60, AccessibleName = "Seconds to wait after a reroll" };
+    readonly DarkCombo league = new(), baseFilter = new(), rares = new(), look = new();
+    readonly DarkNumber interval = new() { Minimum = 30, Maximum = 1440, Increment = 30 };
+    readonly DarkButton editStyles = new() { Text = "Edit styles..." };
+    readonly Toggle startup = new();
+    readonly Label rareHelp = new(), editedCount = new();
+
+    readonly Toggle ritual = new(), ritualReroll = new();
+    readonly DarkNumber ritualDefer = new() { Minimum = 0.01m, Maximum = 1000, DecimalPlaces = 2, Increment = 0.25m };
+    readonly DarkCombo ritualKey = new();
+    readonly DarkNumber ritualWait = new() { Minimum = 0.3m, Maximum = 5, DecimalPlaces = 1, Increment = 0.1m };
     readonly RitualOverlay overlay = new();
-    readonly ComboBox orb = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
-    readonly Label rareHelp = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
-    readonly CheckBox startup = new() { Text = "Start with Windows", AutoSize = true };
-    readonly Button update = new() { Text = "Update now", AutoSize = true, Padding = new Padding(8, 2, 8, 2) };
-    readonly TextBox search = new() { PlaceholderText = "Search items", Width = 220 };
-    readonly Label status = new() { AutoSize = true, Text = "Starting..." };
-    readonly TabControl tabs = new() { Dock = DockStyle.Fill, Multiline = true, Padding = new Point(9, 4) };
-    readonly Label empty = new() { Dock = DockStyle.Top, Height = 40, Padding = new Padding(10), Visible = false };
-    readonly DataGridView grid = new()
-    {
-        Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToResizeRows = false,
-        RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
-        AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, BackgroundColor = SystemColors.Window
-    };
+
+    readonly DarkCombo orb = new() { AccessibleName = "Show prices in" };
+    readonly TextBox search = new() { BorderStyle = BorderStyle.None, AccessibleName = "Search items" };
+    readonly FlowLayoutPanel tabs = new() { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(0, Theme.Px(8), 0, Theme.Px(8)) };
+    readonly Label empty = new() { Dock = DockStyle.Top, Height = Theme.Px(44), ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleLeft, Visible = false };
+    readonly DarkGrid grid = new() { Dock = DockStyle.Fill };
+
+    readonly DarkButton update = new() { Text = "Update now", Main = true, AutoSize = false, Dock = DockStyle.Bottom, Height = Theme.Px(36) };
+    readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true, Text = "Starting..." };
+    readonly Panel sidebar = new() { Dock = DockStyle.Left, Width = Theme.Px(200), BackColor = Theme.Side, Padding = new Padding(Theme.Px(12), Theme.Px(20), Theme.Px(12), Theme.Px(16)) };
+    readonly Panel content = new() { Dock = DockStyle.Fill, Padding = new Padding(Theme.Px(28), Theme.Px(20), Theme.Px(28), 0) };
     readonly NotifyIcon tray = new() { Icon = SystemIcons.Application, Text = "POE2-Multitool", Visible = true };
     readonly System.Windows.Forms.Timer timer = new();
 
@@ -51,44 +46,10 @@ sealed class MainForm : Form
     {
         this.startHidden = startHidden;
         Text = "POE2-Multitool";
-        ClientSize = new Size(900, 690);
-        MinimumSize = new Size(700, 420);
+        Theme.Apply(this);
+        ClientSize = new Size(Theme.Px(1000), Theme.Px(680));
+        MinimumSize = new Size(Theme.Px(840), Theme.Px(560));
         StartPosition = FormStartPosition.CenterScreen;
-        Font = new Font("Segoe UI", 9.5f);
-
-        var options = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, Padding = new Padding(10) };
-        void Row(string label, Control control, Control extra)
-        {
-            options.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left });
-            options.Controls.Add(control);
-            options.Controls.Add(extra);
-            options.SetColumnSpan(extra, 2);
-        }
-        Row("League", league, startup);
-        var prices = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false };
-        prices.Controls.Add(new Label { Text = "Show prices in", AutoSize = true, Anchor = AnchorStyles.Left });
-        prices.Controls.Add(orb);
-        Row("Build on filter", baseFilter, prices);
-        Row("Rare strictness", rares, rareHelp);
-        var styles = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false };
-        styles.Controls.Add(editStyles);
-        styles.Controls.Add(editedCount);
-        Row("Highlight style", look, styles);
-        var ritualOptions = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false };
-        ritualOptions.Controls.Add(new Label { Text = "Worth from (Divine)", AutoSize = true, Anchor = AnchorStyles.Left });
-        ritualOptions.Controls.Add(ritualDefer);
-        ritualOptions.Controls.Add(new Label { Text = "Rescan key", AutoSize = true, Anchor = AnchorStyles.Left });
-        ritualOptions.Controls.Add(ritualKey);
-        Row("Ritual overlay", ritual, ritualOptions);
-        var rerollOptions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0), Anchor = AnchorStyles.Left };
-        rerollOptions.Controls.Add(new Label { Text = "Wait after reroll (seconds)", AutoSize = true, Anchor = AnchorStyles.Left });
-        rerollOptions.Controls.Add(ritualWait);
-        Row("", ritualReroll, rerollOptions);
-        Row("Update every (minutes)", interval, update);
-        options.Controls.Add(new Label { Text = "Prices", AutoSize = true, Anchor = AnchorStyles.Left });
-        options.Controls.Add(search);
-        options.Controls.Add(status);
-        options.SetColumnSpan(status, 2);
 
         grid.Columns.Add("Name", "Item");
         grid.Columns.Add("Base", "Base type");
@@ -99,22 +60,39 @@ sealed class MainForm : Form
         foreach (var c in new[] { "Divine", "Orb", "Listings" })
         {
             grid.Columns[c].FillWeight = 45;
-            grid.Columns[c].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+            grid.Columns[c].DefaultCellStyle.Alignment = grid.Columns[c].HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight;
         }
         grid.Columns["Divine"].DefaultCellStyle.Format = "N2";
         grid.Columns["Listings"].DefaultCellStyle.Format = "N0";
         grid.Columns["Category"].FillWeight = 60;
 
         SetTabs(Categories.Tabs(Array.Empty<PricedItem>()));
-        Controls.Add(tabs);
-        Controls.Add(options);
-        Controls.Add(new Label
-        {
-            Dock = DockStyle.Bottom, AutoSize = false, Height = 40, Padding = new Padding(10, 4, 10, 4), ForeColor = SystemColors.GrayText,
-            Text = "Prices from poe.ninja. This product isn't affiliated with or endorsed by Grinding Gear Games in any way."
-        });
 
-        var menu = new ContextMenuStrip();
+        var filterPage = Page("Filter", "Highlights valuable drops on top of the filter you already use.",
+            Row("League", "", league, 300),
+            Row("Build on filter", "Everything without a price keeps this filter's look.", baseFilter, 300),
+            Row("Rare strictness", rareHelp, rares, 300),
+            Row("Highlight style", editedCount, look, 170, editStyles),
+            Row("Update every", "Minutes between price checks while the app is running.", interval, 90),
+            Row("Start with Windows", "Opens next to the clock when you sign in.", startup));
+        var ritualPage = Page("Ritual overlay", "Shows prices on the Ritual rewards and frames the ones worth deferring.",
+            Row("Show what to defer", "Open the Ritual window with its key and the prices appear.", ritual),
+            Row("Worth from", "Frame items from this many Divine Orbs.", ritualDefer, 90),
+            Row("Rescan key", "Reads the window again, or for the first time if you opened it with the mouse.", ritualKey, 90),
+            Row("Rescan when I click reroll", "Your click on the reroll button reads the new items.", ritualReroll),
+            Row("Wait after reroll", "Seconds. Raise it if items are read before they have all appeared.", ritualWait, 90));
+        var pricesPage = PricesPage();
+
+        // Added from the inside out: what is docked last gets its edge first.
+        Controls.Add(content);
+        Controls.Add(Footer());
+        Controls.Add(sidebar);
+        sidebar.Controls.Add(update);
+        AddPage("Prices", "\uE8FD", pricesPage, 2);
+        AddPage("Ritual overlay", "\uE890", ritualPage, 1);
+        AddPage("Filter", "\uE71C", filterPage, 0).Checked = true;
+
+        var menu = new ContextMenuStrip { Renderer = Theme.Menu, ForeColor = Theme.Text };
         menu.Items.Add("Open", null, (_, _) => Open());
         menu.Items.Add("Update now", null, async (_, _) => await RunUpdate());
         menu.Items.Add("Settings and log folder", null, (_, _) =>
@@ -167,7 +145,6 @@ sealed class MainForm : Form
         rares.SelectedIndexChanged += (_, _) => SaveSettings();
         startup.CheckedChanged += (_, _) => SetStartup();
         search.TextChanged += (_, _) => FillGrid();
-        tabs.SelectedIndexChanged += (_, _) => { MoveGrid(); FillGrid(); };
         update.Click += async (_, _) => await RunUpdate();
         editStyles.Click += async (_, _) => await EditStyles();
         timer.Tick += async (_, _) => await RunUpdate();
@@ -377,25 +354,134 @@ sealed class MainForm : Form
         finally { busy = false; update.Enabled = true; }
     }
 
+    string category = Categories.All;
+
     void SetTabs(List<string> names)
     {
-        if (names.SequenceEqual(tabs.TabPages.Cast<TabPage>().Select(p => p.Text))) return;
-        var current = tabs.SelectedTab?.Text;
-        // The one grid moves between pages, so take it out before the old pages go.
-        grid.Parent = null;
-        empty.Parent = null;
-        tabs.TabPages.Clear();
-        foreach (var n in names) tabs.TabPages.Add(new TabPage(n) { UseVisualStyleBackColor = true });
-        tabs.SelectedIndex = Math.Max(0, names.IndexOf(current ?? ""));
-        MoveGrid();
+        if (names.SequenceEqual(tabs.Controls.Cast<Control>().Select(c => c.Text))) return;
+        if (!names.Contains(category)) category = Categories.All;
+        tabs.SuspendLayout();
+        foreach (var old in tabs.Controls.Cast<Control>().ToList()) old.Dispose();
+        foreach (var n in names)
+        {
+            var tab = new Choice { Text = n, Checked = n == category, Margin = new Padding(0, 0, Theme.Px(2), Theme.Px(2)) };
+            tab.CheckedChanged += (_, _) =>
+            {
+                if (!tab.Checked) return;
+                category = n;
+                ShowSearchHint();
+                FillGrid();
+            };
+            tabs.Controls.Add(tab);
+        }
+        tabs.ResumeLayout();
+        ShowSearchHint();
     }
 
-    void MoveGrid()
+    void ShowSearchHint() => search.PlaceholderText = category == Categories.All ? "Search all items" : $"Search {category}";
+
+    // ----- layout -----
+
+    Choice AddPage(string name, string glyph, Control page, int order)
     {
-        if (tabs.SelectedTab is not { } page) return;
+        page.Dock = DockStyle.Fill;
+        page.Visible = false;
+        content.Controls.Add(page);
+        var button = new Choice { Text = name, Glyph = glyph, AutoSize = false, Dock = DockStyle.Top, Height = Theme.Px(40), TabIndex = order };
+        button.CheckedChanged += (_, _) => page.Visible = button.Checked;
+        sidebar.Controls.Add(button);
+        return button;
+    }
+
+    static Label Heading(string text) => new() { Text = text, Font = Theme.Title, AutoSize = true, Margin = Padding.Empty };
+    static Label Note(string text) => new() { Text = text, ForeColor = Theme.Dim, Font = Theme.Small, AutoSize = true, Margin = new Padding(Theme.Px(2), Theme.Px(2), 0, 0) };
+
+    static Control Page(string title, string about, params Control[] rows)
+    {
+        var page = new Panel { AutoScroll = true };
+        Theme.DarkScroll(page);
+        var list = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1 };
+        list.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        list.Controls.Add(Heading(title));
+        var note = Note(about);
+        note.Margin = new Padding(Theme.Px(2), Theme.Px(4), 0, Theme.Px(14));
+        list.Controls.Add(note);
+        list.Controls.AddRange(rows);
+        page.Controls.Add(list);
+        return page;
+    }
+
+    static Control Row(string label, string about, Control control, int width = 0, Control? extra = null) => Row(label, new Label { Text = about }, control, width, extra);
+
+    /// <summary>A setting: its name and what it does on the left, the control on the right, a thin line below.</summary>
+    static Control Row(string label, Label about, Control control, int width = 0, Control? extra = null)
+    {
+        about.ForeColor = Theme.Dim;
+        about.Font = Theme.Small;
+        about.AutoSize = true;
+        about.Margin = new Padding(0, Theme.Px(2), Theme.Px(12), 0);
+        // An empty line would still take up its height.
+        about.Visible = about.Text != "";
+        about.TextChanged += (_, _) => about.Visible = about.Text != "";
+        control.AccessibleName = label;
+
+        var words = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = Padding.Empty };
+        words.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        words.Controls.Add(new Label { Text = label, AutoSize = true, Margin = Padding.Empty });
+        words.Controls.Add(about);
+
+        var right = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding.Empty };
+        if (extra is not null) right.Controls.Add(extra);
+        if (control is DarkNumber) control = new Field(control, width);
+        else if (width > 0) control.Width = Theme.Px(width);
+        control.Margin = new Padding(Theme.Px(8), 0, 0, 0);
+        if (extra is not null) extra.Margin = Padding.Empty;
+        right.Controls.Add(control);
+
+        var row = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Margin = Padding.Empty, Padding = new Padding(Theme.Px(2), Theme.Px(12), Theme.Px(2), Theme.Px(12)), MinimumSize = new Size(0, Theme.Px(62)) };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        row.Controls.Add(words, 0, 0);
+        row.Controls.Add(right, 1, 0);
+        row.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Theme.Surface);
+            e.Graphics.DrawLine(pen, 0, row.Height - 1, row.Width, row.Height - 1);
+        };
+        row.Resize += (_, _) => row.Invalidate();
+        return row;
+    }
+
+    Control PricesPage()
+    {
+        var page = new Panel { Padding = new Padding(0, 0, 0, Theme.Px(8)) };
+        var top = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 3 };
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        top.Controls.Add(Heading("Prices"));
+        var find = new Field(search, 220) { Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, Theme.Px(8), 0) };
+        top.Controls.Add(find);
+        orb.Width = Theme.Px(130);
+        orb.Anchor = AnchorStyles.Right;
+        orb.Margin = Padding.Empty;
+        top.Controls.Add(orb);
         page.Controls.Add(grid);
         page.Controls.Add(empty);
-        search.PlaceholderText = page.Text == Categories.All ? "Search all items" : $"Search {page.Text}";
+        page.Controls.Add(tabs);
+        page.Controls.Add(top);
+        return page;
+    }
+
+    Control Footer()
+    {
+        var foot = new Panel { Dock = DockStyle.Bottom, Height = Theme.Px(76), Padding = new Padding(Theme.Px(28), Theme.Px(10), Theme.Px(28), Theme.Px(8)) };
+        foot.Controls.Add(status);
+        foot.Controls.Add(new Label
+        {
+            Dock = DockStyle.Bottom, Height = Theme.Px(18), AutoEllipsis = true, ForeColor = Theme.Dim, Font = Theme.Small,
+            Text = "Prices from poe.ninja. This product isn't affiliated with or endorsed by Grinding Gear Games in any way."
+        });
+        return foot;
     }
 
     void ShowRate()
@@ -408,8 +494,8 @@ sealed class MainForm : Form
 
     void FillGrid()
     {
-        if (last is null || tabs.SelectedTab is null) return;
-        var tab = tabs.SelectedTab.Text;
+        if (last is null) return;
+        var tab = category;
         var q = search.Text.Trim();
         var found = last.Items.Where(i => i.Price > 0 && (q == "" ||
             i.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || i.BaseType.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList();
@@ -422,20 +508,20 @@ sealed class MainForm : Form
 
         var rows = shown.OrderByDescending(i => i.Price).Select(i =>
         {
-            var row = new DataGridViewRow();
+            var row = new DataGridViewRow { Height = Theme.Px(30) };
             row.CreateCells(grid, i.Name, i.IsUnique ? i.BaseType : "", Categories.Label(i.Category), i.Price / last.DivinePrice, i.Price / rate, i.Listings);
             return row;
         }).ToArray();
         grid.Rows.Clear();
         grid.Columns["Base"].Visible = shown.Count == 0 || shown.Any(i => i.IsUnique);
         grid.Rows.AddRange(rows);
-        if (rows.Length > 0) grid.FirstDisplayedScrollingRowIndex = 0;
+        if (grid.DisplayedRowCount(true) > 0) grid.FirstDisplayedScrollingRowIndex = 0; // not while its page is hidden
         grid.ClearSelection();
 
         empty.Visible = rows.Length == 0;
         empty.Text = q == "" ? "No prices here yet."
             : found.Count == 0 ? $"Nothing matches \"{q}\"."
-            : $"Nothing here matches \"{q}\", but other tabs do: {string.Join(", ", found.Select(i => Categories.Tab(i.Category)).Distinct())}.";
+            : $"Nothing here matches \"{q}\", but other categories do: {string.Join(", ", found.Select(i => Categories.Tab(i.Category)).Distinct())}.";
     }
 
     protected override void Dispose(bool disposing)

@@ -13,7 +13,7 @@ sealed class StyleEditor : Form
     const string None = "None";
     static readonly string[] Colours = { "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Pink", "Brown", "White", "Grey" };
     static readonly string[] Shapes = { "Star", "Circle", "Diamond", "Triangle", "Hexagon", "Pentagon", "Square", "Cross", "Kite", "UpsideDownHouse" };
-    static readonly Color Ground = Color.FromArgb(38, 35, 31);
+    static readonly Color Ground = Theme.Side;
     // The game draws labels without a background colour on see-through black.
     static readonly Color GameBack = Color.FromArgb(240, 0, 0, 0);
 
@@ -24,12 +24,12 @@ sealed class StyleEditor : Form
     readonly ListBox list = new() { Dock = DockStyle.Fill, DrawMode = DrawMode.OwnerDrawFixed, BackColor = Ground, BorderStyle = BorderStyle.None, IntegralHeight = false, AccessibleName = "Labels" };
     readonly Label title = new() { AutoSize = true, Margin = new Padding(3, 3, 3, 10) };
     readonly Button text = Swatch("Text colour"), border = Swatch("Border colour"), back = Swatch("Background colour");
-    readonly CheckBox ownBack = new() { Text = "Use a colour", AutoSize = true, Anchor = AnchorStyles.Left, AccessibleName = "Use a background colour" };
-    readonly NumericUpDown font = new() { Minimum = LabelStyle.MinFont, Maximum = LabelStyle.MaxFont, Width = 70, AccessibleName = "Text size" };
-    readonly ComboBox sound = Pick("Sound", 110), beam = Pick("Beam", 110), shape = Pick("Map icon", 150), iconColour = Pick("Map icon colour", 90), iconSize = Pick("Map icon size", 90);
-    readonly NumericUpDown volume = new() { Maximum = LabelStyle.MaxVolume, Increment = 25, Width = 70, AccessibleName = "Volume" };
-    readonly CheckBox dropOnly = new() { Text = "Only while it drops", AutoSize = true, Anchor = AnchorStyles.Left };
-    readonly Button reset = new() { Text = "Reset this label", AutoSize = true }, resetAll = new() { Text = "Reset all", AutoSize = true };
+    readonly Toggle ownBack = new() { Text = "Use a colour", AutoSize = true, Anchor = AnchorStyles.Left, AccessibleName = "Use a background colour" };
+    readonly DarkNumber font = new() { Minimum = LabelStyle.MinFont, Maximum = LabelStyle.MaxFont, AccessibleName = "Text size" };
+    readonly DarkCombo sound = Pick("Sound", 110), beam = Pick("Beam", 110), shape = Pick("Map icon", 150), iconColour = Pick("Map icon colour", 90), iconSize = Pick("Map icon size", 90);
+    readonly DarkNumber volume = new() { Maximum = LabelStyle.MaxVolume, Increment = 25, AccessibleName = "Volume" };
+    readonly Toggle dropOnly = new() { Text = "Only while it drops", AutoSize = true, Anchor = AnchorStyles.Left };
+    readonly DarkButton reset = new() { Text = "Reset this label" }, resetAll = new() { Text = "Reset all" };
     bool filling;
 
     public StyleEditor(Settings settings, Highlights original)
@@ -39,9 +39,9 @@ sealed class StyleEditor : Form
         edited = settings.Styles.Where(p => p.Value is { IsValid: true }).ToDictionary(p => p.Key, p => p.Value);
 
         Text = "Edit highlight styles";
-        Font = new Font("Segoe UI", 9.5f);
-        ClientSize = new Size(860, 560);
-        MinimumSize = new Size(800, 540);
+        Theme.Apply(this);
+        ClientSize = new Size(Theme.Px(900), Theme.Px(580));
+        MinimumSize = new Size(Theme.Px(860), Theme.Px(560));
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MinimizeBox = false;
@@ -72,21 +72,21 @@ sealed class StyleEditor : Form
         Row("Text", text);
         Row("Border", border);
         Row("Background", back, ownBack);
-        Row("Text size", font);
-        Row("Sound", sound, Small("Volume"), volume);
+        Row("Text size", new Field(font, 80));
+        Row("Sound", sound, Small("Volume"), new Field(volume, 80));
         Row("Beam", beam, dropOnly);
         Row("Map icon", shape, iconColour, iconSize);
         Row("", reset, resetAll);
         var note = new Label
         {
-            AutoSize = true, MaximumSize = new Size(400, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(3, 12, 3, 3),
+            AutoSize = true, MaximumSize = new Size(Theme.Px(400), 0), ForeColor = Theme.Dim, Font = Theme.Small, Margin = new Padding(3, 12, 3, 3),
             Text = "The preview is close to the game, not exact. Sounds are the game's own numbered sounds and can only be heard there."
         };
         form.Controls.Add(note);
         form.SetColumnSpan(note, 2);
 
-        var save = new Button { Text = "Save and update filter", AutoSize = true, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var save = new DarkButton { Text = "Save and update filter", Main = true, DialogResult = DialogResult.OK };
+        var cancel = new DarkButton { Text = "Cancel", DialogResult = DialogResult.Cancel };
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
         bottom.Controls.Add(cancel);
         bottom.Controls.Add(save);
@@ -100,6 +100,7 @@ sealed class StyleEditor : Form
         Controls.Add(split);
         Controls.Add(bottom);
 
+        Theme.DarkScroll(list);
         list.DrawItem += DrawLabel;
         list.SelectedIndexChanged += (_, _) => Fill();
         list.Resize += (_, _) => list.Invalidate();
@@ -120,11 +121,11 @@ sealed class StyleEditor : Form
     Slot Current => (Slot)list.SelectedItem!;
     LabelStyle StyleOf(Slot s) => edited.TryGetValue(s.Key, out var e) ? e : original.For(s.Tier, s.Unique);
 
-    static Button Swatch(string name) => new() { Width = 110, Height = 28, FlatStyle = FlatStyle.Flat, AccessibleName = name };
+    static Button Swatch(string name) => new() { Width = Theme.Px(110), Height = Theme.Px(28), FlatStyle = FlatStyle.Flat, AccessibleName = name, FlatAppearance = { BorderColor = Theme.Line } };
 
-    static ComboBox Pick(string name, int width)
+    static DarkCombo Pick(string name, int width)
     {
-        var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = width, AccessibleName = name };
+        var c = new DarkCombo { Width = Theme.Px(width), AccessibleName = name };
         c.Items.Add(None);
         return c;
     }
@@ -233,7 +234,7 @@ sealed class StyleEditor : Form
         var r = e.Bounds;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var chosen = (e.State & DrawItemState.Selected) != 0;
-        using (var ground = new SolidBrush(chosen ? Color.FromArgb(66, 62, 56) : Ground)) g.FillRectangle(ground, r);
+        using (var ground = new SolidBrush(chosen ? Theme.Hover : Ground)) g.FillRectangle(ground, r);
 
         var unit = Font.Height;
         if (s.Icon?.Split(' ') is { Length: 3 } icon)
@@ -264,9 +265,8 @@ sealed class StyleEditor : Form
             g.DrawString(name, f, brush, box, centre);
 
         var info = (s.Sound is null ? "No sound" : $"Sound {s.Sound.Split(' ')[0]}") + (edited.ContainsKey(slot.Key) ? "\nEdited" : "");
-        TextRenderer.DrawText(g, info, Font, new Rectangle(r.X, r.Y, r.Width - unit / 2, r.Height), Color.FromArgb(190, 185, 175),
+        TextRenderer.DrawText(g, info, Font, new Rectangle(r.X, r.Y, r.Width - unit / 2, r.Height), Theme.Dim,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
-        if (chosen) ControlPaint.DrawFocusRectangle(g, r);
     }
 
     static GraphicsPath Shape(string name, RectangleF b)

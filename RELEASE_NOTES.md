@@ -5,6 +5,7 @@
 **What's new**
 - **Ritual overlay:** tick **Show what to defer**, open the Ritual window with its key, and prices appear on the omens and uniques, with the ones worth deferring framed. It reads the screen only when you press the key, or when you click reroll if you turn that on.
 - **Prices from poe.ninja**, covering more items than before.
+- **New dark look**, with a sidebar for the filter, the Ritual overlay and the prices.
 
 **Updating from POE2 Filter Updater:** right-click its icon next to the clock, choose Quit, then run the new one. Your settings and **Start with Windows** carry over.
 
