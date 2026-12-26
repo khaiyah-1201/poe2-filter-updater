@@ -186,7 +186,7 @@ public class RitualTests
             {
                 Item("omen", "ritual", false, "https://web.poecdn.com/a.png"), Item("unique", "weapon", true, "https://web.poecdn.com/b.png"),
                 Item("missing", "ritual", false, "https://web.poecdn.com/bad.png"), Item("elsewhere", "ritual", false, "https://example.com/c.png"),
-                Item("rune", "runes", false, "https://web.poecdn.com/d.png")
+                Item("unique", "weapon", true, "https://web.poecdn.com/b.png") with { Listings = 3 }, new PricedItem("rune", "rune", "runes", false, 5, 9)
             };
             Assert.Equal(new[] { "omen", "unique" }, (await store.Get(items)).Select(x => x.Item.Name));
             Assert.Equal(3, web.Asked.Count);

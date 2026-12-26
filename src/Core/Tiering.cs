@@ -8,7 +8,7 @@ public sealed record Rule(Tier Tier, string BaseType, bool Unique, int? GemLevel
 public static class Tiering
 {
     static readonly Regex Uncut = new(@"^(Uncut \w+ Gem) \(Level (\d+)\)$");
-    static readonly HashSet<string> NoStacks = new() { "uncutgems", "lineagesupportgems", "vaultkeys", "fragments" };
+    static readonly HashSet<string> NoStacks = new() { "uncutgems", "lineagesupportgems", "fragments", "map" };
 
     public static Tier Of(double price, double divine, Settings s)
     {
@@ -23,7 +23,7 @@ public static class Tiering
         return i.Listings < s.MinListings && t < Tier.B ? Tier.B : t;
     }
 
-    /// <summary>The price service writes "Abyss Precursor Tablet" where the game says "Abyss Tablet".</summary>
+    /// <summary>Some price lists write "Abyss Precursor Tablet" where the game says "Abyss Tablet".</summary>
     public static string GameName(string name, ISet<string> known)
     {
         var shorter = name.Replace("Precursor Tablet", "Tablet");

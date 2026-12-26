@@ -95,7 +95,7 @@ sealed class MainForm : Form
         grid.Columns.Add("Category", "Category");
         grid.Columns.Add("Divine", "Divine");
         grid.Columns.Add("Orb", "Exalted");
-        grid.Columns.Add("Listings", "Listings");
+        grid.Columns.Add("Listings", "Listed or traded");
         foreach (var c in new[] { "Divine", "Orb", "Listings" })
         {
             grid.Columns[c].FillWeight = 45;
@@ -111,7 +111,7 @@ sealed class MainForm : Form
         Controls.Add(new Label
         {
             Dock = DockStyle.Bottom, AutoSize = false, Height = 40, Padding = new Padding(10, 4, 10, 4), ForeColor = SystemColors.GrayText,
-            Text = "Prices from poe2scout.com. This product isn't affiliated with or endorsed by Grinding Gear Games in any way."
+            Text = "Prices from poe.ninja. This product isn't affiliated with or endorsed by Grinding Gear Games in any way."
         });
 
         var menu = new ContextMenuStrip();

@@ -35,7 +35,7 @@ public sealed class RitualScanner
     const double MinGridScore = 0.68;
     // Pixels per cell when comparing pictures.
     const int Size = 28;
-    const double MinScore = 0.80, MinLead = 0.03;
+    const double MinScore = 0.80, MinLead = 0.025;
 
     // Items carried over from an earlier Ritual get a badge and usually a frame. Those out of reach turn
     // grey and dim, but some items are dark by themselves, so without a frame a dim one could be either.
@@ -213,8 +213,10 @@ public sealed class RitualScanner
             var ranked = size
                 // A quick look at every other pixel picks the likely ones; only those are compared in full, a little to each side.
                 .Select(t => (S: Match(small, w, c * Size, r * Size, t, look, 2), T: t)).OrderByDescending(x => x.S).Take(8)
-                .Select(x => (S: Compare(small, w, c, r, x.T, look), x.T)).OrderByDescending(x => x.S).Take(2).ToList();
-            var lead = ranked.Count > 1 ? ranked[0].S - ranked[1].S : 1;
+                .Select(x => (S: Compare(small, w, c, r, x.T, look), x.T)).OrderByDescending(x => x.S).ToList();
+            // The same item can have two pictures; only a different item casts doubt.
+            var rival = ranked.FindIndex(x => x.T.Item.Name != ranked[0].T.Item.Name);
+            var lead = rival > 0 ? ranked[0].S - ranked[rival].S : 1;
             found.Add((ranked[0].S, lead, c, r, ranked[0].T));
         }
         return found;

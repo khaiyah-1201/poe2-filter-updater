@@ -24,11 +24,9 @@ public static class Categories
         ("League", "breach", "Breach"),
         ("League", "delirium", "Delirium"),
         ("League", "expedition", "Expedition"),
-        ("League", "incursion", "Incursion"),
-        ("League", "vaal", "Vaal"),
         ("League", "verisium", "Verisium"),
+        ("League", "forgemarks", "Forgemark"),
         ("Maps", "fragments", "Fragment"),
-        ("Maps", "vaultkeys", "Vault key"),
         ("Maps", "map", "Tablet"),
         ("Maps", "sanctum", "Relic"),
     };

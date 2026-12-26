@@ -16,18 +16,19 @@ public sealed class IconStore
         this.folder = folder ?? Path.Combine(Settings.Folder, "icons");
     }
 
-    /// <summary>Uniques, omens and the other things only Ritual gives.</summary>
-    public static bool Wanted(PricedItem i) => i.Price > 0 && (i.IsUnique || i.Category == "ritual") && IsGameImage(i.IconUrl);
+    /// <summary>Only uniques, omens and the other things Ritual gives come with a picture.</summary>
+    public static bool Wanted(PricedItem i) => i.Price > 0 && IsGameImage(i.IconUrl);
 
-    // The address comes from the price service, so make sure it is a picture from the game's own site.
+    // The address comes from the price service, so make sure it is one of the game's own pictures.
     static bool IsGameImage(string? url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" && u.Host == "web.poecdn.com";
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" && u.Host is "web.poecdn.com" or "repoe-fork.github.io";
 
     /// <summary>Returns each item with the file of its picture. Pictures that fail to download are left out.</summary>
     public async Task<List<(PricedItem Item, string File)>> Get(IEnumerable<PricedItem> items, IProgress<string>? progress = null, CancellationToken ct = default)
     {
         Directory.CreateDirectory(folder);
-        var all = items.Where(Wanted).Select(i => (Item: i, File: Path.Combine(folder, Name(i.IconUrl!)))).ToList();
+        // A unique can be listed on two bases that look the same. The one people actually sell is the one Ritual offers.
+        var all = items.Where(Wanted).GroupBy(i => (i.IconUrl, i.Name)).Select(g => g.MaxBy(i => i.Listings)!).Select(i => (Item: i, File: Path.Combine(folder, Name(i.IconUrl!)))).ToList();
         var missing = all.Where(x => !File.Exists(x.File)).DistinctBy(x => x.File).ToList();
         var done = 0;
         await Parallel.ForEachAsync(missing, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (x, t) =>

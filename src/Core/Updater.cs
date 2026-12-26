@@ -43,16 +43,15 @@ public sealed class Updater
         var league = s.League == ""
             ? leagues.FirstOrDefault(l => l.IsCurrent && !l.Name.StartsWith("HC ")) ?? throw new InvalidOperationException("No current league found.")
             : leagues.FirstOrDefault(l => l.Name == s.League) ?? throw new InvalidOperationException($"League not found: {s.League}");
-        if (league.DivinePrice <= 0) throw new InvalidOperationException($"No Divine Orb price yet for {league.Name}.");
 
         progress?.Report("Reading item names...");
-        var known = (await Daily("item-names.txt", async t => string.Join('\n', await client.BaseNames(t)), ct)).Split('\n').ToHashSet();
-        var items = await client.Prices(league.Name, progress, ct);
+        var pictures = (await Daily("game-items.txt", client.BaseItems, ct)).Split('\n').Select(l => l.Split('\t'))
+            .Where(l => l.Length == 2).ToDictionary(l => l[0], l => l[1]);
+        var known = pictures.Keys.ToHashSet();
+        var items = await client.Prices(league.Name, pictures, progress, ct);
         if (!items.Any(i => i.Price > 0)) throw new InvalidOperationException($"No prices yet for {league.Name}.");
 
-        // The league rate can differ a little from the orb's own price, which would
-        // rank a Divine Orb as worth less than one Divine Orb.
-        var divine = items.FirstOrDefault(i => i.BaseType == "Divine Orb" && i.Price > 0)?.Price ?? league.DivinePrice;
+        var divine = items.FirstOrDefault(i => i.BaseType == "Divine Orb" && i.Price > 0)?.Price ?? throw new InvalidOperationException($"No Divine Orb price yet for {league.Name}.");
         var rules = Tiering.Build(items, divine, s, known);
         if (rules.Count == 0) throw new InvalidOperationException("No priced item matched a known item name.");
         var skipped = items.Where(i => i.Price > 0 && !known.Contains(Tiering.GameName(i.BaseType, known))).Select(i => i.BaseType).Distinct().ToList();
@@ -60,7 +59,7 @@ public sealed class Updater
         var body = FilterWriter.Write(rules, divine, s, baseText);
         var changed = !File.Exists(output) || Body(await File.ReadAllTextAsync(output, ct)) != body;
         if (changed)
-            AtomicFile.Write(output, $"{FilterWriter.Marker}\n# League: {league.Name}. Updated {DateTime.Now:yyyy-MM-dd HH:mm}. Prices: poe2scout.com\n" + body);
+            AtomicFile.Write(output, $"{FilterWriter.Marker}\n# League: {league.Name}. Updated {DateTime.Now:yyyy-MM-dd HH:mm}. Prices: poe.ninja\n" + body);
 
         return new(league.Name, divine, items, rules, output, changed, TierChanges(league.Name, rules), skipped);
     }
