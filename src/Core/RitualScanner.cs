@@ -41,12 +41,12 @@ public sealed class RitualScanner
     // grey and dim, but some items are dark by themselves, so without a frame a dim one could be either.
     enum Look { Plain, Dim, Framed, FramedGrey }
 
-    sealed record Template(PricedItem Item, int W, int H, float[] Values);
+    sealed record Template(PricedItem Item, int W, int H, float[] Values, Lazy<float[]> OnRed);
     readonly List<IGrouping<(int W, int H), Template>> sizes;
 
     public RitualScanner(IEnumerable<ItemIcon> icons) =>
         sizes = icons.Where(i => i.W is >= 1 and <= Columns && i.H is >= 1 and <= Rows)
-            .Select(i => new Template(i.Item, i.W, i.H, Compose(i))).GroupBy(t => (t.W, t.H)).ToList();
+            .Select(i => new Template(i.Item, i.W, i.H, Compose(i, Blue), new(() => Compose(i, Red)))).GroupBy(t => (t.W, t.H)).ToList();
 
     // ----- finding the window -----
 
@@ -180,14 +180,15 @@ public sealed class RitualScanner
             for (var c = 0; c < Columns; c++) filled[c, r] = Filled(small, w, c, r);
 
         var spots = new List<RitualSpot>();
-        // What is left after the first pass may be drawn in another tint, so only its shape is compared.
+        // What is left after the first pass may have sockets drawn over it, or another tint, so then only its shape is compared.
         Dictionary<(int, int), double> best = new();
-        foreach (var shapeOnly in new[] { false, true })
+        foreach (var (shapeOnly, sockets) in from s in new[] { false, true } from n in Enum.GetValues<Sockets>() select (s, n))
         {
             // Every picture at every place it could be, best match first.
             var cells = (from r in Enumerable.Range(0, Rows) from c in Enumerable.Range(0, Columns) where filled[c, r] select (c, r)).ToList();
+            if (cells.Count == 0) break;
             var found = cells.AsParallel().AsOrdered().WithDegreeOfParallelism(Math.Clamp(Environment.ProcessorCount / 2, 1, 4))
-                .SelectMany(x => Candidates(small, w, filled, x.c, x.r, shapeOnly)).ToList();
+                .SelectMany(x => Candidates(small, w, filled, x.c, x.r, shapeOnly, sockets)).ToList();
             foreach (var f in found) best[(f.C, f.R)] = Math.Max(best.GetValueOrDefault((f.C, f.R)), f.Score);
             foreach (var f in found.Where(f => f.Score >= MinScore && f.Lead >= MinLead).OrderByDescending(f => f.Score))
             {
@@ -202,18 +203,20 @@ public sealed class RitualScanner
         return spots;
     }
 
-    List<(double Score, double Lead, int C, int R, Template T)> Candidates(float[] small, int w, bool[,] filled, int c, int r, bool shapeOnly)
+    List<(double Score, double Lead, int C, int R, Template T)> Candidates(float[] small, int w, bool[,] filled, int c, int r, bool shapeOnly, Sockets sockets)
     {
         var found = new List<(double, double, int, int, Template)>();
         foreach (var size in sizes)
         {
+            if (sockets != Sockets.None && size.Key.W * size.Key.H < 4) continue; // too small to have any
             if (!Free(filled, c, r, size.Key.W, size.Key.H)) continue;
-            var look = LookOf(small, w, c, r, size.Key.W, size.Key.H);
+            var red = OnRed(small, w, c, r, size.Key.W, size.Key.H);
+            var look = LookOf(small, w, c, r, size.Key.W, size.Key.H, red);
             if (shapeOnly) look = look is Look.Framed or Look.FramedGrey ? Look.FramedGrey : Look.Dim;
-            var ranked = size
+            var ranked = size.Select(t => red ? t with { Values = t.OnRed.Value } : t)
                 // A quick look at every other pixel picks the likely ones; only those are compared in full, a little to each side.
-                .Select(t => (S: Match(small, w, c * Size, r * Size, t, look, 2), T: t)).OrderByDescending(x => x.S).Take(8)
-                .Select(x => (S: Compare(small, w, c, r, x.T, look), x.T)).OrderByDescending(x => x.S).ToList();
+                .Select(t => (S: Match(small, w, c * Size, r * Size, t, look, sockets, 2), T: t)).OrderByDescending(x => x.S).Take(8)
+                .Select(x => (S: Compare(small, w, c, r, x.T, look, sockets), x.T)).OrderByDescending(x => x.S).ToList();
             // The same item can have two pictures; only a different item casts doubt.
             var rival = ranked.FindIndex(x => x.T.Item.Name != ranked[0].T.Item.Name);
             var lead = rival > 0 ? ranked[0].S - ranked[rival].S : 1;
@@ -229,7 +232,7 @@ public sealed class RitualScanner
         return true;
     }
 
-    // Cells with an item are tinted blue, less so when greyed out; empty ones are nearly black with no tint.
+    // Cells with an item are tinted blue or red, less so when greyed out; empty ones are nearly black with no tint.
     static bool Filled(float[] small, int w, int c, int r)
     {
         double blue = 0;
@@ -244,10 +247,24 @@ public sealed class RitualScanner
         return blue / n > 2.5 || bright > n / 5;
     }
 
-    // The item over the cell's blue, the way the game shows it.
-    static readonly float[] CellColour = { 2, 2, 28 };
+    // Items lie on blue cells, or on red ones when the character cannot equip them.
+    static readonly float[] Blue = { 2, 2, 28 }, Red = { 44, 3, 3 };
 
-    static float[] Compose(ItemIcon i)
+    static bool OnRed(float[] small, int w, int c, int r, int cw, int ch)
+    {
+        int red = 0, blue = 0, n = cw * Size * ch * Size;
+        for (var y = 0; y < ch * Size; y++)
+            for (var x = 0; x < cw * Size; x++)
+            {
+                var i = ((r * Size + y) * w + c * Size + x) * 3;
+                if (small[i + 1] > 14) continue;
+                if (small[i] is > 14 and < 60 && small[i + 2] < 14) red++;
+                else if (small[i + 2] is > 14 and < 60 && small[i] < 14) blue++;
+            }
+        return red > blue && red > n / 10;
+    }
+
+    static float[] Compose(ItemIcon i, float[] cell)
     {
         int w = i.W * Size, h = i.H * Size;
         var v = new float[w * h * 3];
@@ -258,8 +275,8 @@ public sealed class RitualScanner
             for (var x = 0; x < w; x++)
             {
                 var at = (y * w + x) * 3;
-                CellColour.CopyTo(v, at);
-                Average(i.Image, (x - left) * scale, (y - top) * scale, scale, v, at, CellColour);
+                cell.CopyTo(v, at);
+                Average(i.Image, (x - left) * scale, (y - top) * scale, scale, v, at, cell);
             }
         return v;
     }
@@ -288,23 +305,23 @@ public sealed class RitualScanner
     }
 
     // Correlation over all three colours: brightness may differ, shape and colour may not.
-    static double Compare(float[] small, int w, int c, int r, Template t, Look look)
+    static double Compare(float[] small, int w, int c, int r, Template t, Look look, Sockets sockets)
     {
         var best = -1.0;
         for (var dy = -1; dy <= 1; dy++)
-            for (var dx = -1; dx <= 1; dx++) best = Math.Max(best, Match(small, w, c * Size + dx, r * Size + dy, t, look));
+            for (var dx = -1; dx <= 1; dx++) best = Math.Max(best, Match(small, w, c * Size + dx, r * Size + dy, t, look, sockets));
         return best;
     }
 
-    static double Match(float[] small, int w, int left, int top, Template t, Look look, int step = 1) => look switch
+    static double Match(float[] small, int w, int left, int top, Template t, Look look, Sockets sockets, int step = 1) => look switch
     {
-        Look.Plain => Correlate(small, w, left, top, t, 1, false, step),
-        Look.Dim => new[] { 1, Frame }.Max(e => Math.Max(Correlate(small, w, left, top, t, e, false, step), Correlate(small, w, left, top, t, e, true, step))),
-        Look.Framed => Correlate(small, w, left, top, t, Frame, false, step),
-        _ => Correlate(small, w, left, top, t, Frame, true, step)
+        Look.Plain => Correlate(small, w, left, top, t, 1, false, sockets, step),
+        Look.Dim => new[] { 1, Frame }.Max(e => Math.Max(Correlate(small, w, left, top, t, e, false, sockets, step), Correlate(small, w, left, top, t, e, true, sockets, step))),
+        Look.Framed => Correlate(small, w, left, top, t, Frame, false, sockets, step),
+        _ => Correlate(small, w, left, top, t, Frame, true, sockets, step)
     };
 
-    static double Correlate(float[] small, int w, int left, int top, Template t, int edge, bool grey, int step)
+    static double Correlate(float[] small, int w, int left, int top, Template t, int edge, bool grey, Sockets sockets, int step)
     {
         int tw = t.W * Size, th = t.H * Size, n = 0;
         double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
@@ -313,7 +330,7 @@ public sealed class RitualScanner
             if (top + y < 0 || top + y >= Rows * Size) continue;
             for (var x = edge; x < tw - edge; x += step)
             {
-                if (left + x < 0 || left + x >= w || Covered(x, y, tw, th)) continue;
+                if (left + x < 0 || left + x >= w || Covered(x, y, tw, th) || UnderSocket(x, y, tw, th, sockets)) continue;
                 int i = ((top + y) * w + left + x) * 3, j = (y * tw + x) * 3;
                 if (grey)
                 {
@@ -334,12 +351,24 @@ public sealed class RitualScanner
         return d <= 0 ? -1 : (sab - sa * sb / n) / Math.Sqrt(d);
     }
 
+    // Where the game draws the sockets of an item. One was measured on real pictures; two are taken to be a cell apart.
+    enum Sockets { None, One, TwoDown, TwoAcross }
+
+    static bool UnderSocket(int x, int y, int w, int h, Sockets sockets)
+    {
+        if (sockets == Sockets.None) return false;
+        double dx = Math.Abs(x + 0.5 - w / 2.0) / Size, dy = Math.Abs(y + 0.5 - h / 2.0) / Size;
+        if (sockets == Sockets.TwoDown) dy -= 0.5;
+        if (sockets == Sockets.TwoAcross) dx -= 0.5;
+        return dx * dx + dy * dy < 0.42 * 0.42;
+    }
+
     // Pixels the frame takes up on each side.
     const int Frame = Size * 3 / 20;
 
     static double Light(float[] v, int i) => 0.3 * v[i] + 0.59 * v[i + 1] + 0.11 * v[i + 2];
 
-    static Look LookOf(float[] small, int w, int c, int r, int cw, int ch)
+    static Look LookOf(float[] small, int w, int c, int r, int cw, int ch, bool red)
     {
         int left = c * Size, top = r * Size, tw = cw * Size, th = ch * Size;
         int At(int x, int y) => ((top + y) * w + left + x) * 3;
@@ -348,7 +377,7 @@ public sealed class RitualScanner
         {
             var lit = 0;
             for (var i = 2; i < length - 2; i++)
-                if (Enumerable.Range(0, Frame).Any(d => Math.Max(small[at(i, d)], small[at(i, d) + 1]) > 26)) lit++;
+                if (Enumerable.Range(0, Frame).Any(d => Math.Max(red ? 0 : small[at(i, d)], small[at(i, d) + 1]) > 26)) lit++;
             return lit >= (length - 4) * 0.9;
         }
         if (!Line(tw, (i, d) => At(i, d)) || !Line(th * 3 / 5, (i, d) => At(d, i)) || !Line(th * 3 / 5, (i, d) => At(tw - 1 - d, i)))

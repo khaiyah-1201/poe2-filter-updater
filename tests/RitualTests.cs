@@ -85,6 +85,47 @@ public class RitualTests
         Assert.Equal(new[] { "Item 5", "Item 10", "Item 40" }, spots);
     }
 
+    // The cells of an item the character cannot equip are red instead of blue.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void ReadsItemsTheCharacterCannotEquip(bool? grey, bool frame)
+    {
+        const int height = 1080;
+        const double cell = height * 0.0488;
+        var p = Window(height, 300, 270, 10, (Known[30], 0, 0), (Known[32], 2, 0), (Known[4], 5, 5), (Known[9], 6, 5));
+        if (grey is { } g)
+            foreach (var (icon, c, r) in new[] { (Known[30], 0, 0), (Known[32], 2, 0), (Known[4], 5, 5) }) Mark(p, 300, 270, cell, icon, c, r, g, frame);
+        for (var y = 270; y < 270 + 6 * cell; y++)
+            for (var x = 300; x < 300 + 6 * cell; x++)
+                if ((p.Argb[y * p.Width + x] & 0xFFFFFF) == 0x02021C) p.Argb[y * p.Width + x] = unchecked((int)0xFF2C0303);
+        var spots = new RitualScanner(Known).Read(p, new(300, 270, cell)).OrderBy(s => s.Column).Select(s => s.Item?.Name);
+        Assert.Equal(new[] { "Item 40", "Item 42", "Item 5", "Item 10" }, spots);
+    }
+
+    // An empty socket is a dark disc with a light rim over the middle of the item.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReadsItemsWithASocket(bool grey)
+    {
+        const int height = 1080;
+        const double cell = height * 0.0488;
+        var p = Window(height, 300, 270, 10, (Known[30], 0, 0), (Known[32], 2, 0));
+        foreach (var (icon, c) in new[] { (Known[30], 0), (Known[32], 2) })
+        {
+            if (grey) Mark(p, 300, 270, cell, icon, c, 0, true, false);
+            double mx = 300 + (c + icon.W / 2.0) * cell, my = 270 + icon.H / 2.0 * cell;
+            for (var y = (int)(my - cell / 2); y < my + cell / 2; y++)
+                for (var x = (int)(mx - cell / 2); x < mx + cell / 2; x++)
+                    if (Math.Sqrt((x - mx) * (x - mx) + (y - my) * (y - my)) / cell is < 0.38 and var d) p.Argb[y * p.Width + x] = unchecked((int)(d > 0.3 ? 0xFF706860 : 0xFF0A0A0A));
+        }
+        var spots = new RitualScanner(Known).Read(p, new(300, 270, cell)).OrderBy(s => s.Column).Select(s => s.Item?.Name);
+        Assert.Equal(new[] { "Item 40", "Item 42" }, spots);
+    }
+
     // Places measured on two real screenshots of the window, 1850x898 and 1920x1080.
     [Theory]
     [InlineData(381, 220.1, 43.81, 447, 181, RitualClick.Reroll)]
