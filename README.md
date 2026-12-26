@@ -21,6 +21,7 @@ for keeps your normal styling.
 
 The price list has a tab for each kind of item, and the search box looks in the open tab.
 **Show prices in** switches the list between Exalted and Chaos Orbs; the filter itself is not affected.
+**Supply** is how many are listed, or how many were traded for things sold in bulk such as currency.
 Closing the window keeps the app running next to the clock. Right-click its icon to quit.
 `POE2-Multitool.exe --once` does one update without a window.
 

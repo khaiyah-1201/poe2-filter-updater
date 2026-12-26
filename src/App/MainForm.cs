@@ -95,7 +95,7 @@ sealed class MainForm : Form
         grid.Columns.Add("Category", "Category");
         grid.Columns.Add("Divine", "Divine");
         grid.Columns.Add("Orb", "Exalted");
-        grid.Columns.Add("Listings", "Listed or traded");
+        grid.Columns.Add("Listings", "Supply");
         foreach (var c in new[] { "Divine", "Orb", "Listings" })
         {
             grid.Columns[c].FillWeight = 45;
