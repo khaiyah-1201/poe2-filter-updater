@@ -144,6 +144,51 @@ public class FilterEditorTests
     }
 
     [Fact]
+    public void AddedRulesGoFirstAndNeedItems()
+    {
+        var own = new[] { new CustomRule { Id = 1, Category = "Highlight specific bases" }, new CustomRule { Id = 2, Category = "Uniques" }, new CustomRule { Id = 3, Category = "Currency" } };
+        var edits = new Dictionary<string, RuleEdit>
+        {
+            ["own 1"] = new() { Add = { "Ring", "Not In The Game" }, Numbers = { ["ItemLevel >="] = 82 } }, ["own 3"] = new() { Add = { "Mirror" }, State = RuleState.Hide }
+        };
+        var text = FilterEditor.OwnRules(own, edits, Known);
+        Assert.StartsWith("Show # Your rule 1\n\tRarity Normal Magic Rare\n\tItemLevel >= 82\n\tBaseType == \"Ring\"\n\tSetFontSize 45\n", text);
+        Assert.Contains("\n\nHide # Your rule 3\n\tBaseType == \"Mirror\"\n", text);
+        Assert.DoesNotContain("rule 2", text);
+        var all = FilterWriter.Write(new List<Rule> { new(Tier.S, "Mirror", false, null, 500, false, "") }, 1, new Settings(), "", null, text);
+        Assert.True(all.IndexOf("Your rule 1") < all.IndexOf("Tier S"));
+    }
+
+    [Fact]
+    public void ItemsMoveWithinTheirKindOrToAnAddedRule()
+    {
+        var own = FilterEditor.Blank(new CustomRule { Id = 1, Category = "Currency" });
+        var rules = FilterEditor.Read(Filter).Append(own).ToList();
+        FilterRule a = rules[0], b = rules[1], unique = rules.Single(r => r.IsUnique);
+        Assert.True(FilterEditor.CanMove(a, b));
+        Assert.False(FilterEditor.CanMove(a, unique));
+        Assert.False(FilterEditor.CanMove(own, a));
+        Assert.False(FilterEditor.CanMove(unique, own));
+        var edits = new Dictionary<string, RuleEdit>();
+        FilterEditor.MoveItem(edits, rules, a, own, "Chaos Orb");
+        Assert.Equal(new[] { "own 1" }, edits.Keys);
+        FilterEditor.MoveItem(edits, rules, a, b, "Chaos Orb");
+        Assert.Equal(new[] { "Divine Orb" }, FilterEditor.With(a, edits[a.Key]).Items);
+        Assert.Contains("Chaos Orb", FilterEditor.With(b, edits[b.Key]).Items!);
+    }
+
+    [Theory]
+    [InlineData("currency a", "Currency", "A tier")]
+    [InlineData("currency->essence t1", "Campaign & Exotic Currencies", "Tier 1")]
+    [InlineData("uniques t1", "Uniques", "Tier 1")]
+    [InlineData("decorators rare", "Misc.", "Rare")]
+    public void RulesHaveACategory(string key, string category, string name)
+    {
+        var r = Rule(key, Filter);
+        Assert.Equal((category, name), (FilterLayout.Of(r).Name, FilterLayout.Name(r)));
+    }
+
+    [Fact]
     public void ChosenTiersReplaceTheMarkets()
     {
         var market = new Rule[] { new(Tier.S, "Mirror", false, null, 500, true, ""), new(Tier.None, "Ring", true, null, 1, false, ""), new(Tier.A, "Chaos Orb", false, null, 9, true, "") };

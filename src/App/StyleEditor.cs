@@ -110,7 +110,7 @@ sealed class StyleEditor : Form
         var slot = (Slot)list.Items[e.Index];
         var s = StyleOf(slot);
         using (var ground = new SolidBrush((e.State & DrawItemState.Selected) != 0 ? Theme.Hover : LabelArt.Ground)) e.Graphics.FillRectangle(ground, e.Bounds);
-        LabelArt.Draw(e.Graphics, e.Bounds, LookOf(s), $"{slot.Tier} tier {(slot.Unique ? "unique" : "item")}", 0.36f, centred: true);
+        LabelArt.Draw(e.Graphics, e.Bounds, LookOf(s), $"{slot.Tier} tier {(slot.Unique ? "unique" : "item")}", 0.36f);
         var info = (s.Sound is null ? "No sound" : $"Sound {s.Sound.Split(' ')[0]}") + (edited.ContainsKey(slot.Key) ? "\nEdited" : "");
         TextRenderer.DrawText(e.Graphics, info, Font, new Rectangle(e.Bounds.X, e.Bounds.Y, e.Bounds.Width - Font.Height / 2, e.Bounds.Height), Theme.Dim,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter);

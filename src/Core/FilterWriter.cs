@@ -10,12 +10,13 @@ public static class FilterWriter
 
     static readonly int[] StackSizes = { 2, 3, 5, 10, 20 };
 
-    public static string Write(IReadOnlyCollection<Rule> rules, double divine, Settings s, string baseFilter, IReadOnlyCollection<Rule>? hidden = null)
+    public static string Write(IReadOnlyCollection<Rule> rules, double divine, Settings s, string baseFilter, IReadOnlyCollection<Rule>? hidden = null, string ownRules = "")
     {
         var look = Highlights.Create(s.Highlight, baseFilter).With(s.Styles);
         var b = new StringBuilder();
         b.Append("# Market rules: first match wins, so these sit above the base filter.\n\n");
 
+        b.Append(ownRules);
         foreach (var g in (hidden ?? Array.Empty<Rule>()).GroupBy(r => (r.Unique, r.GemLevel)).OrderByDescending(g => g.Key.Unique))
         {
             b.Append("Hide # Hidden by you\n");

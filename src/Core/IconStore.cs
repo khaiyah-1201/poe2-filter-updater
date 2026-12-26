@@ -46,6 +46,24 @@ public sealed class IconStore
         return all.Where(x => File.Exists(x.File)).ToList();
     }
 
+    /// <summary>One picture as a file, downloaded the first time; null when there is none.</summary>
+    public async Task<string?> Single(string url, CancellationToken ct = default)
+    {
+        if (!IsGameImage(url)) return null;
+        var file = Path.Combine(folder, Name(url));
+        if (File.Exists(file)) return file;
+        try
+        {
+            var bytes = await client.Icon(url, ct);
+            Directory.CreateDirectory(folder);
+            var tmp = $"{file}.{Guid.NewGuid():N}.tmp";
+            await File.WriteAllBytesAsync(tmp, bytes, ct);
+            File.Move(tmp, file, overwrite: true);
+            return file;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException || e is TaskCanceledException && !ct.IsCancellationRequested) { return null; }
+    }
+
     static string Name(string url) => Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(url))) + ".png";
 
     /// <summary>How many cells an item covers. The picture's address says so, in base64 JSON; one cell when it does not.</summary>

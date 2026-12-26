@@ -47,12 +47,13 @@ sealed class MainForm : Form
     public MainForm(bool startHidden)
     {
         this.startHidden = startHidden;
-        editor = new RuleEditor(settings, async () =>
+        editor = new RuleEditor(settings, new IconStore(client), async () =>
         {
             var u = new Updater(client);
             return (await u.LeveledFilter(settings), await u.KnownItems());
         }, text => { if (!busy) status.Text = text; },
-            id => settings.ItemTiers.TryGetValue(id, out var c) ? c != Tiering.ByFilter : tiers.TryGetValue(id, out var t) && t < Tier.None);
+            id => settings.ItemTiers.TryGetValue(id, out var c) ? c != Tiering.ByFilter : tiers.TryGetValue(id, out var t) && t < Tier.None,
+            id => worth.GetValueOrDefault(id));
         Text = "POE2-Multitool";
         Theme.Apply(this);
         ClientSize = new Size(Theme.Px(1160), Theme.Px(740));
@@ -348,6 +349,7 @@ sealed class MainForm : Form
             last = await new Updater(client).Run(settings, new Progress<string>(t => { if (busy) status.Text = t; }));
             Log.Add(Log.Describe(last));
             tiers = last.Rules.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.Min(r => r.Tier));
+            worth = last.Items.GroupBy(Tiering.IdOf).ToDictionary(g => g.Key, g => g.Max(i => i.Price));
             checkedAt = DateTime.Now;
             ShowRate();
             SetTabs(Categories.Tabs(last.Items));
@@ -548,6 +550,7 @@ sealed class MainForm : Form
     }
 
     Dictionary<string, Tier> tiers = new();
+    Dictionary<string, double> worth = new();
 
     void ShowTier(DataGridViewRow row, PricedItem item)
     {

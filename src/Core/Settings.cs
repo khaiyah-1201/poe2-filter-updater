@@ -18,6 +18,8 @@ public sealed class Settings
     public Dictionary<string, LabelStyle> Styles { get; set; } = new();
     /// <summary>The user's changes to the rules of the filter they build on, by the rule's tag.</summary>
     public Dictionary<string, RuleEdit> Rules { get; set; } = new();
+    /// <summary>Rules the user added.</summary>
+    public List<CustomRule> OwnRules { get; set; } = new();
     /// <summary>Items the user set a tier for, by Rule.Id: S, A, B, C, Hide, or Filter to leave them to the filter.</summary>
     public Dictionary<string, string> ItemTiers { get; set; } = new();
     /// <summary>Price the Ritual window. Off until the user turns it on, because it reads the screen.</summary>
@@ -74,6 +76,7 @@ public sealed class Settings
             s.Rules = (s.Rules ?? new()).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value);
             foreach (var e in s.Rules.Values) (e.Numbers, e.Add, e.Remove) = (e.Numbers ?? new(), e.Add ?? new(), e.Remove ?? new());
             s.ItemTiers ??= new();
+            s.OwnRules = (s.OwnRules ?? new()).Where(r => r is not null).DistinctBy(r => r.Id).ToList();
             s.RitualRerollWait = Math.Clamp(s.RitualRerollWait, 0.3, 5);
             s.RitualDelay = Math.Clamp(s.RitualDelay, 0, 3000);
             s.IntervalMinutes = Math.Clamp(s.IntervalMinutes, 30, 1440);

@@ -44,8 +44,7 @@ public sealed class Updater
             : leagues.FirstOrDefault(l => l.Name == s.League) ?? throw new InvalidOperationException($"League not found: {s.League}");
 
         progress?.Report("Reading item names...");
-        var pictures = (await Daily("game-items.txt", client.BaseItems, ct)).Split('\n').Select(l => l.Split('\t'))
-            .Where(l => l.Length == 2).ToDictionary(l => l[0], l => l[1]);
+        var pictures = await KnownItems(ct);
         var known = pictures.Keys.ToHashSet();
         var claimed = FilterEditor.Claimed(baseText, s.Rules);
         baseText = FilterEditor.Apply(baseText, s.Rules, known);
@@ -58,7 +57,7 @@ public sealed class Updater
         var skipped = items.Where(i => i.Price > 0 && !known.Contains(Tiering.GameName(i.BaseType, known))).Select(i => i.BaseType).Distinct().ToList();
 
         (rules, var hidden) = Tiering.Choose(rules, s.ItemTiers, claimed, known);
-        var body = FilterWriter.Write(rules, divine, s, baseText, hidden);
+        var body = FilterWriter.Write(rules, divine, s, baseText, hidden, FilterEditor.OwnRules(s.OwnRules, s.Rules, known));
         var changed = !File.Exists(output) || Body(await File.ReadAllTextAsync(output, ct)) != body;
         if (changed)
             AtomicFile.Write(output, $"{FilterWriter.Marker}\n# League: {league.Name}. Updated {DateTime.Now:yyyy-MM-dd HH:mm}. Prices: poe.ninja\n" + body);
@@ -73,9 +72,9 @@ public sealed class Updater
         return s.RareStrictness is { } level ? RareStrictness.Apply(text, level) : text;
     }
 
-    /// <summary>Every item base the game knows, by name.</summary>
-    public async Task<HashSet<string>> KnownItems(CancellationToken ct = default) =>
-        (await Daily("game-items.txt", client.BaseItems, ct)).Split('\n').Select(l => l.Split('\t')[0]).Where(n => n != "").ToHashSet();
+    /// <summary>Every item base the game knows, with the address of its picture.</summary>
+    public async Task<Dictionary<string, string>> KnownItems(CancellationToken ct = default) =>
+        (await Daily("game-items.txt", client.BaseItems, ct)).Split('\n').Select(l => l.Split('\t')).Where(l => l.Length == 2).ToDictionary(l => l[0], l => l[1]);
 
     /// <summary>The text of the filter to build on.</summary>
     public async Task<string> BaseFilter(Settings s, IProgress<string>? progress = null, CancellationToken ct = default)

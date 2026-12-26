@@ -28,6 +28,17 @@ public sealed class RuleEdit
     public bool IsEmpty => State is null && Look is null && Numbers.Count == 0 && Add.Count == 0 && Remove.Count == 0;
 }
 
+/// <summary>A rule the user added. What it does is kept as a RuleEdit under its key, like changes to other rules.</summary>
+public sealed class CustomRule
+{
+    public int Id { get; set; }
+    /// <summary>The FilterCategory it belongs to.</summary>
+    public string Category { get; set; } = "";
+    public string Name { get; set; } = "";
+    [JsonIgnore]
+    public string Key => $"{FilterEditor.Own} {Id}";
+}
+
 /// <summary>One rule of a filter made by NeverSink or FilterBlade, found by the tag in its first line.</summary>
 public sealed record FilterRule(string Key, string Section, RuleState State, RuleLook Look, IReadOnlyList<string>? Items,
     IReadOnlyDictionary<string, int> Numbers, IReadOnlyList<string> Conditions, bool IsDecorator, bool IsUnique, int Start, int End)
@@ -119,7 +130,7 @@ public static class FilterEditor
     /// <summary>The rule as it is with the user's changes.</summary>
     public static FilterRule With(FilterRule r, RuleEdit? e)
     {
-        if (e is null) return r;
+        if (e is null) return r.Items is { Count: 0 } ? r with { State = RuleState.Off } : r;
         var items = r.Items?.Except(e.Remove).Union(e.Add).ToList();
         var state = e.State ?? r.State;
         if (r.State == RuleState.Off && !r.CanSwitchOn) state = RuleState.Off;
@@ -176,20 +187,58 @@ public static class FilterEditor
             else if (Number.Match(line) is { Success: true } n && now.Numbers.TryGetValue(n.Groups[1].Value, out var v)) body.Add($"\t{n.Groups[1].Value} {v}");
             else body.Add("\t" + line);
         }
-        if (newLook)
-        {
-            void Set(string name, object? value) { if (value is not null) body.Add($"\t{name} {value}"); }
-            Set("SetFontSize", now.Look.Font);
-            Set("SetTextColor", now.Look.Text);
-            Set("SetBorderColor", now.Look.Border);
-            Set("SetBackgroundColor", now.Look.Back);
-            Set("PlayAlertSound", now.Look.Sound);
-            Set("PlayEffect", now.Look.Effect);
-            Set("MinimapIcon", now.Look.Icon);
-        }
+        if (newLook) body.AddRange(Looks(now.Look));
         if (was.IsDecorator) body.Add("\tContinue");
         return now.State == RuleState.Off ? body.Select(l => "#" + l) : body;
     }
+
+    // ----- rules the user added -----
+
+    public const string Own = "own";
+    static readonly RuleLook OwnLook = new(45, "255 255 255 255", "255 255 255 255", "20 60 160 255", "2 300", "Blue", "1 Blue Star");
+
+    /// <summary>A rule the user added, before their changes to it: no items yet, so it does nothing.</summary>
+    public static FilterRule Blank(CustomRule c)
+    {
+        var category = FilterLayout.Categories.FirstOrDefault(x => x.Name == c.Category);
+        var conditions = category?.OwnRules switch
+        {
+            OwnRule.Uniques => new[] { "Rarity Unique" },
+            // Or it would catch the valuable uniques of the same base too.
+            OwnRule.Gear => new[] { "Rarity Normal Magic Rare" },
+            _ => Array.Empty<string>()
+        };
+        var numbers = category?.OwnRules switch
+        {
+            OwnRule.Items => new Dictionary<string, int> { ["StackSize >="] = 1 },
+            OwnRule.Gear => new Dictionary<string, int> { ["ItemLevel >="] = 0 },
+            _ => new()
+        };
+        return new(c.Key, c.Category, RuleState.Show, OwnLook, new List<string>(), numbers, conditions, false, category?.OwnRules == OwnRule.Uniques, 0, 0);
+    }
+
+    /// <summary>The user's own rules as filter text. They go before everything else.</summary>
+    public static string OwnRules(IEnumerable<CustomRule> rules, IReadOnlyDictionary<string, RuleEdit> edits, ISet<string> known)
+    {
+        var text = new List<string>();
+        foreach (var c in rules)
+        {
+            var blank = Blank(c);
+            var r = With(blank, edits.TryGetValue(c.Key, out var e) && e is not null ? Known(e, known) : null);
+            if (r.State == RuleState.Off) continue;
+            text.Add($"{r.State} # Your rule {c.Id}");
+            text.AddRange(r.Conditions.Select(x => "\t" + x));
+            // The lowest number is no limit, and some items have no such number at all.
+            text.AddRange(r.Numbers.Where(n => n.Value > blank.Numbers[n.Key]).Select(n => $"\t{n.Key} {n.Value}"));
+            text.Add($"\t{ItemList} {string.Join(" ", r.Items!.Select(i => $"\"{i}\""))}");
+            text.AddRange(Looks(r.Look));
+            text.Add("");
+        }
+        return string.Concat(text.Select(l => l + "\n"));
+    }
+
+    static IEnumerable<string> Looks(RuleLook l) =>
+        LookLines.Zip(new object?[] { l.Font, l.Text, l.Border, l.Back, l.Sound, l.Effect, l.Icon }).Where(x => x.Second is not null).Select(x => $"\t{x.First} {x.Second}");
 
     // ----- changing things -----
 
@@ -207,9 +256,22 @@ public static class FilterEditor
 
     /// <summary>Rules an item can be moved to: tiers of the same kind.</summary>
     public static List<FilterRule> Siblings(IEnumerable<FilterRule> rules, FilterRule rule) =>
-        rules.Where(r => r.Items is not null && r.Key != rule.Key && Kind(r) == Kind(rule)).ToList();
+        rules.Where(r => r.Items is not null && r.Key != rule.Key && Kind(r) == Kind(rule) && (Kind(r) != Own || r.Section == rule.Section)).ToList();
 
     static string Kind(FilterRule r) => r.Key[..r.Key.LastIndexOf(' ')];
+
+    /// <summary>Whether an item of one rule can be put in another: the tiers of its kind, or a rule the user added beside it.</summary>
+    public static bool CanMove(FilterRule from, FilterRule to) => from.Key != to.Key && from.Items is not null && to.Items is not null
+        && (Kind(from) == Kind(to) ? Kind(to) != Own || from.Section == to.Section
+            : Kind(to) == Own && FilterLayout.Of(from).Name == to.Section && from.IsUnique == to.IsUnique);
+
+    /// <summary>Moves an item. It stays in the filter's own tier when it goes to a rule the user added, since that one is asked first.</summary>
+    public static void MoveItem(IDictionary<string, RuleEdit> edits, IReadOnlyList<FilterRule> rules, FilterRule from, FilterRule to, string item)
+    {
+        if (!CanMove(from, to)) return;
+        if (Kind(from) == Kind(to)) RemoveItem(edits, from, item);
+        AddItem(edits, rules, to, item);
+    }
 
     public static void RemoveItem(IDictionary<string, RuleEdit> edits, FilterRule rule, string item) => Change(edits, rule, e =>
     {
