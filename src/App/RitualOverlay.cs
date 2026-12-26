@@ -303,6 +303,8 @@ sealed class RitualOverlay : Form
         watch.Start();
     }
 
+    public static bool GameInFront() => IsGame(GetForegroundWindow());
+
     static bool IsGame(IntPtr window)
     {
         var title = new StringBuilder(64);

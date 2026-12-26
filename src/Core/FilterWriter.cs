@@ -8,6 +8,6 @@ public static class FilterWriter
 
     /// <param name="first">Rules that go before the filter's own, since the first match wins.</param>
     public static string Write(string filter, string first) =>
-        (first == "" ? "" : "# Your own rules and hidden items: first match wins, so these sit above the filter.\n\n" + first)
+        (first == "" ? "" : "# Your own rules, hidden items and valuable gems: first match wins, so these sit above the filter.\n\n" + first)
         + "# ===== Filter starts here =====\n\n" + filter.Replace("\r\n", "\n").TrimStart('\uFEFF');
 }

@@ -149,6 +149,30 @@ public static class AutoTiers
         return placed;
     }
 
+    // The filter's own looks for uncut gems, best first. It gives them by level.
+    static readonly (Tier Tier, string Rule)[] GemLooks = { (Tier.S, "gems->uncut skill20"), (Tier.A, "gems->uncut skill19"), (Tier.B, "gems->uncut spiritgemprogression18") };
+
+    /// <summary>
+    /// Filters rank uncut gems by level, but a low level can be worth more than a high one. These rules show each level
+    /// that is worth something, and go before the filter's own. Cheap levels are left to the filter, which knows when they are useful.
+    /// </summary>
+    public static string GemRules(IReadOnlyList<FilterRule> rules, Settings s, IEnumerable<PricedItem> items, Coins coins)
+    {
+        if (coins.Divine <= 0 || s.AutoOff.Contains("Gems")) return "";
+        var text = "";
+        foreach (var (tier, key) in GemLooks)
+        {
+            // Without a third orb to measure with, everything would count as B.
+            if (tier == Tier.B && coins.Third is null) continue;
+            var edit = s.Rules.GetValueOrDefault(key);
+            if (rules.FirstOrDefault(r => r.Key == key) is not { } rule || edit?.State is RuleState.Hide or RuleState.Off) continue;
+            foreach (var i in items.Where(i => i.Price > 0 && !s.ItemTiers.ContainsKey(Id(i)) && Of(i.Price, coins, s) == tier))
+                if (Uncut.Match(i.Name) is { Success: true } gem)
+                    text += $"Show # Worth showing for its price\n\tGemLevel {gem.Groups[2].Value}\n\tBaseType \"{gem.Groups[1].Value}\"\n" + FilterEditor.LookText(FilterEditor.With(rule, edit).Look) + "\n";
+        }
+        return text;
+    }
+
     /// <summary>The items the user chose to hide, as filter text that goes before the filter's own rules.</summary>
     public static string HiddenRules(IReadOnlyDictionary<string, string> choices, ISet<string> known)
     {

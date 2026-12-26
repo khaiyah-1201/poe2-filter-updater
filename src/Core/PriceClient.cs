@@ -196,6 +196,9 @@ public sealed class PriceClient
         return string.Join('\n', found.Select(f => $"{f.Key}\t{f.Value}"));
     }
 
+    /// <summary>The trade site's ids for item mods, which RePoE keeps with the game's stat texts.</summary>
+    public async Task<string> TradeMods(CancellationToken ct = default) => TradeStats.Shorten(await GetText(RePoE + "stat_translations/stat_descriptions.min.json", ct));
+
     /// <summary>NeverSink's official semi-strict filter, for people without a filter of their own.</summary>
     public Task<string> OfficialFilter(CancellationToken ct = default) => GetText(NeverSink, ct);
 

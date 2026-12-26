@@ -178,4 +178,17 @@ public class AutoTierTests
         Assert.Equal((Tier.C, Tier.S, Tier.A), (p["Divine Orb"].Tier, p["Odd Orb"].Tier, p["Chaos Orb"].Tier));
         Assert.Equal("Hide # Hidden by you\n\tGemLevel 20\n\tBaseType == \"Uncut Skill Gem\"\n\nHide # Hidden by you\n\tRarity Unique\n\tBaseType == \"Ring\"\n\n", AutoTiers.HiddenRules(s.ItemTiers, Known));
     }
+
+    // A low level can be worth more than a high one, which a filter that goes by level cannot know.
+    [Fact]
+    public void ValuableGemLevelsAreShown()
+    {
+        var rules = FilterEditor.Read("Show # $type->gems->uncut $tier->skill20 !a\n\tGemLevel >= 20\n\tBaseType \"Uncut Skill Gem\"\n\tSetFontSize 45\n\nShow # $type->gems->uncut $tier->skill19 !b\n\tGemLevel 19\n\tBaseType \"Uncut Skill Gem\"\n\tSetFontSize 40\n");
+        var gems = new[] { Orb("Uncut Spirit Gem (Level 8)", 142), Orb("Uncut Spirit Gem (Level 18)", 0.5), Orb("Uncut Skill Gem (Level 7)", 6), Orb("Uncut Skill Gem", 500) };
+        const string s = "Show # Worth showing for its price\n\tGemLevel 8\n\tBaseType \"Uncut Spirit Gem\"\n\tSetFontSize 45\n\n", a = "Show # Worth showing for its price\n\tGemLevel 7\n\tBaseType \"Uncut Skill Gem\"\n\tSetFontSize 40\n\n";
+        Assert.Equal(s + a, AutoTiers.GemRules(rules, new(), gems, Money));
+        Assert.Equal("", AutoTiers.GemRules(rules, new() { AutoOff = { "Gems" } }, gems, Money));
+        Assert.Equal(a, AutoTiers.GemRules(rules, new() { ItemTiers = { ["Uncut Spirit Gem (Level 8)"] = "Hide" } }, gems, Money));
+        Assert.Equal(a, AutoTiers.GemRules(rules, new() { Rules = { ["gems->uncut skill20"] = new() { State = RuleState.Hide } } }, gems, Money));
+    }
 }

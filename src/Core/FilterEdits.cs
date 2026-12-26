@@ -244,6 +244,9 @@ public static class FilterEditor
     static IEnumerable<string> Looks(RuleLook l) =>
         LookLines.Zip(new object?[] { l.Font, l.Text, l.Border, l.Back, l.Sound, l.Effect, l.Icon }).Where(x => x.Second is not null).Select(x => $"\t{x.First} {x.Second}");
 
+    /// <summary>A look as filter text.</summary>
+    public static string LookText(RuleLook l) => string.Concat(Looks(l).Select(x => x + "\n"));
+
     // ----- changing things -----
 
     /// <summary>Changes one rule and forgets whatever ends up the same as the filter.</summary>

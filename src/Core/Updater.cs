@@ -54,9 +54,10 @@ public sealed class Updater
         var skipped = items.Where(i => i.Price > 0 && !known.Contains(i.BaseType) && !i.BaseType.StartsWith("Uncut ")).Select(i => i.BaseType).Distinct().ToList();
 
         var rules = FilterEditor.Read(baseText);
-        var edits = AutoTiers.Edits(rules, s, items, UpdateResult.Rates(divine, items), known);
+        var coins = UpdateResult.Rates(divine, items);
+        var edits = AutoTiers.Edits(rules, s, items, coins, known);
         var placed = AutoTiers.Placed(rules, edits);
-        var body = FilterWriter.Write(FilterEditor.Apply(baseText, edits, known), FilterEditor.OwnRules(s.OwnRules, s.Rules, known) + AutoTiers.HiddenRules(s.ItemTiers, known));
+        var body = FilterWriter.Write(FilterEditor.Apply(baseText, edits, known), FilterEditor.OwnRules(s.OwnRules, s.Rules, known) + AutoTiers.HiddenRules(s.ItemTiers, known) + AutoTiers.GemRules(rules, s, items, coins));
         var changed = !File.Exists(output) || Body(await File.ReadAllTextAsync(output, ct)) != body;
         if (changed)
             AtomicFile.Write(output, $"{FilterWriter.Marker}\n# League: {league.Name}. Updated {DateTime.Now:yyyy-MM-dd HH:mm}. Prices: poe.ninja\n" + body);
@@ -74,6 +75,9 @@ public sealed class Updater
     /// <summary>Every item base the game knows, with the address of its picture.</summary>
     public async Task<Dictionary<string, string>> KnownItems(CancellationToken ct = default) =>
         (await Daily("game-items.txt", client.BaseItems, ct)).Split('\n').Select(l => l.Split('\t')).Where(l => l.Length == 2).ToDictionary(l => l[0], l => l[1]);
+
+    /// <summary>The trade site's ids for item mods.</summary>
+    public async Task<Dictionary<string, string[]>> TradeMods(CancellationToken ct = default) => TradeStats.Read(await Daily("trade-stats.txt", client.TradeMods, ct));
 
     /// <summary>The text of the filter to build on.</summary>
     public async Task<string> BaseFilter(Settings s, IProgress<string>? progress = null, CancellationToken ct = default)
