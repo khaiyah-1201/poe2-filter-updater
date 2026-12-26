@@ -137,7 +137,7 @@ public class FilterEditorTests
     [Fact]
     public void AddedRulesGoFirstAndNeedItems()
     {
-        var own = new[] { new CustomRule { Id = 1, Category = "Highlight specific bases" }, new CustomRule { Id = 2, Category = "Uniques" }, new CustomRule { Id = 3, Category = "Currency" } };
+        var own = new[] { new CustomRule { Id = 1, Category = "Rares" }, new CustomRule { Id = 2, Category = "Uniques" }, new CustomRule { Id = 3, Category = "Currency" } };
         var edits = new Dictionary<string, RuleEdit>
         {
             ["own 1"] = new() { Add = { "Ring", "Not In The Game" }, Numbers = { ["ItemLevel >="] = 82 } }, ["own 3"] = new() { Add = { "Mirror" }, State = RuleState.Hide }
@@ -170,9 +170,9 @@ public class FilterEditorTests
 
     [Theory]
     [InlineData("currency a", "Currency", "A tier")]
-    [InlineData("currency->essence t1", "Campaign & Exotic Currencies", "Tier 1")]
+    [InlineData("currency->essence t1", "Omens & essences", "Tier 1")]
     [InlineData("uniques t1", "Uniques", "Tier 1")]
-    [InlineData("decorators rare", "Misc.", "Rare")]
+    [InlineData("decorators rare", "Other", "Rare")]
     public void RulesHaveACategory(string key, string category, string name)
     {
         var r = Rule(key, Filter);

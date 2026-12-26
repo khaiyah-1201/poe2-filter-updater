@@ -2,35 +2,32 @@ using System.Text.RegularExpressions;
 
 namespace Poe2Multitool;
 
-/// <summary>A bar of the filter editor. Types are the rule types it holds; a type also takes in the ones below it.</summary>
+/// <summary>A page of the filter editor. Types are the rule types it holds; a type also takes in the ones below it.</summary>
 /// <param name="Picture">The item whose picture stands for it.</param>
 /// <param name="OwnRules">What rules the user adds here match besides their items.</param>
-public sealed record FilterCategory(string Group, string Name, string Picture, string[] Types, OwnRule OwnRules = OwnRule.None);
+public sealed record FilterCategory(string Name, string Picture, string[] Types, OwnRule OwnRules = OwnRule.None);
 
 public enum OwnRule { None, Items, Gear, Uniques }
 
 /// <summary>Sorts the rules of a NeverSink-based filter into categories people know from FilterBlade, under readable names.</summary>
 public static class FilterLayout
 {
-    const string Rewards = "Currency & Rewards", Endgame = "Endgame (level 65+)", Campaign = "Campaign (level 1-64)", Rest = "Miscellaneous";
-
     // The first category whose type fits wins, so the narrower ones come first where two could.
     public static readonly IReadOnlyList<FilterCategory> Categories = new FilterCategory[]
     {
-        new(Rewards, "Currency", "Exalted Orb", new[] { "=currency" }, OwnRule.Items),
-        new(Rewards, "Campaign & Exotic Currencies", "Omen of Light", new[] { "currency->leveling", "currency->emotions", "currency->catalysts", "currency->essence", "currency->omen", "specialcurrency" }, OwnRule.Items),
-        new(Rewards, "Socketables", "Iron Rune", new[] { "sockets" }, OwnRule.Items),
-        new(Rewards, "Gems", "Uncut Skill Gem", new[] { "gems" }, OwnRule.Items),
-        new(Rewards, "Uniques", "Heavy Belt", new[] { "uniques" }, OwnRule.Uniques),
-        new(Rewards, "Current League", "Liquid Verisium", new[] { "xenotiering", "verisium", "legacytemp" }, OwnRule.Items),
-        new(Rewards, "Gold", "Gold", new[] { "gold" }),
-        new(Endgame, "Waystones, Tablets & Content Keys", "Breach Tablet", new[] { "waystone", "waystones", "fragments", "currency->splinter", "maplike", "miscmapitemsextra", "relics" }, OwnRule.Items),
-        new(Endgame, "Chancing & Salvaging", "Gold Amulet", new[] { "chancing", "endgame->salvagable", "rare->salvagable" }, OwnRule.Gear),
-        new(Endgame, "Endgame Rares & Crafting", "Sapphire Ring", new[] { "rr", "ut", "exotic", "exoticbases", "exoticmods", "endgame->normalcraft", "endgame->jewellery", "decorators->rareeg", "endgame->conditionalhiders", "conditionalhide" }, OwnRule.Gear),
-        new(Endgame, "Flasks, Charms, Jewels", "Golden Charm", new[] { "endgame->flasks", "endgame->charms", "jewels" }, OwnRule.Gear),
-        new(Endgame, "Highlight specific bases", "Lavish Crown", Array.Empty<string>(), OwnRule.Gear),
-        new(Campaign, "Campaign Gear", "Hooded Mask", new[] { "leveling", "decorators->leveling" }, OwnRule.Gear),
-        new(Rest, "Misc.", "Gold Gloves", new[] { "" })
+        new("Currency", "Exalted Orb", new[] { "=currency" }, OwnRule.Items),
+        new("Omens & essences", "Omen of Light", new[] { "currency->leveling", "currency->emotions", "currency->catalysts", "currency->essence", "currency->omen", "specialcurrency" }, OwnRule.Items),
+        new("Runes", "Iron Rune", new[] { "sockets" }, OwnRule.Items),
+        new("Gems", "Uncut Skill Gem", new[] { "gems" }, OwnRule.Items),
+        new("Uniques", "Heavy Belt", new[] { "uniques" }, OwnRule.Uniques),
+        new("League items", "Liquid Verisium", new[] { "xenotiering", "verisium", "legacytemp" }, OwnRule.Items),
+        new("Gold", "Gold", new[] { "gold" }),
+        new("Maps & tablets", "Breach Tablet", new[] { "waystone", "waystones", "fragments", "currency->splinter", "maplike", "miscmapitemsextra", "relics" }, OwnRule.Items),
+        new("Rares", "Sapphire Ring", new[] { "rr", "ut->rare", "exoticmods", "decorators->rareeg", "endgame->conditionalhiders->rare", "conditionalhide", "rare->salvagable" }, OwnRule.Gear),
+        new("Crafting bases", "Lavish Crown", new[] { "exotic", "exoticbases", "chancing", "endgame->normalcraft", "endgame->jewellery", "ut->magic", "endgame->conditionalhiders", "endgame->salvagable" }, OwnRule.Gear),
+        new("Flasks & jewels", "Golden Charm", new[] { "endgame->flasks", "endgame->charms", "jewels" }, OwnRule.Gear),
+        new("Campaign gear", "Hooded Mask", new[] { "leveling", "decorators->leveling" }, OwnRule.Gear),
+        new("Other", "Gold Gloves", new[] { "" })
     };
 
     static readonly Dictionary<string, string> Kinds = new()
@@ -43,7 +40,7 @@ public static class FilterLayout
         ["maplike->special"] = "Vault keys and logbooks", ["miscmapitemsextra"] = "Trial keys", ["relics->generic"] = "Relics",
         ["chancing"] = "Chancing bases", ["endgame->salvagable"] = "Salvage: normal and magic", ["rare->salvagable"] = "Salvage: rare",
         ["exotic->exceptional"] = "Exceptional sockets and quality", ["exotic->state"] = "Twice corrupted", ["exoticbases"] = "Exotic bases", ["exoticmods"] = "Identified with good mods",
-        ["ut->rare"] = "Rare gear with a high unidentified tier", ["ut->magic"] = "Magic gear with a high unidentified tier",
+        ["ut->rare"] = "High-tier rares", ["ut->magic"] = "High-tier magic items",
         ["rr"] = "Rare weapons and armour", ["rr->jewelleryeg"] = "Rare rings, amulets and belts, high level", ["rr->jewellery"] = "Rare rings, amulets and belts",
         ["endgame->normalcraft->economy"] = "Valuable crafting bases", ["endgame->normalcraft->any"] = "Crafting bases", ["endgame->normalcraft->extra"] = "Extra crafting bases",
         ["endgame->normalcraft->decorator"] = "Extra looks for crafting bases", ["endgame->jewellery"] = "Crafting rings, amulets and belts",
@@ -58,6 +55,23 @@ public static class FilterLayout
         ["leveling->magic->remaining"] = "Other magic gear", ["questlikeexception"] = "Quest items", ["artifact"] = "Fishing rods", ["special->alwaysshow"] = "Always shown",
         ["hidelayer"] = "Hide everything left", ["lowstrictnessshowlayer"] = "Show everything left", ["anyremaining"] = "Unknown items", ["uniques"] = "Uniques", ["currency"] = "Currency", [FilterEditor.Own] = "Your rules"
     };
+
+    // Rules few people change: looks added to other rules, blanket hiding, salvage and what is left over.
+    static readonly string[] Advanced =
+    {
+        "currency->leveling", "gems", "gems->special", "legacytemp", "waystone->hiders", "exotic->state", "exoticmods", "decorators", "leveling->decorators",
+        "endgame->normalcraft->decorator", "endgame->normalcraft->extra", "endgame->conditionalhiders", "conditionalhide", "endgame->salvagable", "rare->salvagable",
+        "leveling->salvagable", "leveling->progressivehide", "leveling->firstlevelsmagic", "leveling->firstlevelsnormal", "leveling->magic->remaining", "leveling->rare->remaining",
+        "artifact", "questlikeexception", "special", "hidelayer", "lowstrictnessshowlayer", "anyremaining"
+    };
+
+    public static bool IsAdvanced(FilterRule r)
+    {
+        string type = Type(r), tier = r.Key[(r.Key.LastIndexOf(' ') + 1)..];
+        return r.IsDecorator || OldFlasks(r) || tier.StartsWith("suppl") || tier.StartsWith("overs") || tier.StartsWith("overq")
+            || tier is "restex" or "loreweaverecipe" or "vaaltypeuniques" or FilterRule.LeftOver
+            || Advanced.Any(a => type == a || a is not "gems" && type.StartsWith(a + "->"));
+    }
 
     static readonly Dictionary<string, string> Tiers = new()
     {

@@ -3,21 +3,19 @@ using System.Drawing.Drawing2D;
 namespace Poe2Multitool;
 
 /// <summary>
-/// The filter as bars of categories that open into rows of rules, laid out like FilterBlade.
-/// It draws everything itself except the controls of the one rule whose look is being edited.
+/// One category of the filter as rows of rules, or the search results of all of them. One row is open at a time.
+/// It draws everything itself except the controls of the rule whose look is being edited.
 /// </summary>
 sealed class RuleBoard : ScrollableControl
 {
-    enum Kind { Group, Category, Hint, Heading, Rule, Note, Items, Look, Add }
+    enum Kind { Category, Hint, Heading, Rule, Note, Items, Look, Add }
     sealed record Row(Kind Kind, FilterCategory Category, string Text, FilterRule? Rule, int Y, int Height);
+    enum Chip { Item, Add, Look, All }
     sealed record Dragged(FilterRule From, string Item);
 
-    public static readonly Color Open = Color.FromArgb(17, 17, 18);
-    static readonly Color Bar = Color.FromArgb(9, 21, 74), BarHot = Color.FromArgb(14, 30, 98), BarOff = Color.FromArgb(5, 14, 36),
-        Black = Color.FromArgb(4, 4, 5), Tick = Color.FromArgb(22, 130, 165), Key = Color.FromArgb(14, 45, 100), KeyHot = Color.FromArgb(24, 66, 140), Blue = Color.FromArgb(70, 150, 255);
-    static readonly Font Big = new("Segoe UI Semibold", 13f), Middle = new("Segoe UI Semibold", 12f), RowFont = new("Segoe UI Semibold", 10f), Tiny = new("Segoe UI Semibold", 8.5f);
-    static readonly Font Glyphs = new(FontFamily.Families.Any(f => f.Name == "Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets", 11f);
-    const string Brush = "\uE790", Speaker = "\uE767";
+    public static readonly Color Open = Theme.Back;
+    static readonly Font Big = new("Segoe UI Semibold", 13f), RowFont = new("Segoe UI Semibold", 10f);
+    const int FewItems = 12;
 
     readonly Settings settings;
     readonly ItemArt art;
@@ -25,11 +23,12 @@ sealed class RuleBoard : ScrollableControl
     readonly RuleDetail detail = new() { Visible = false };
     readonly ToolTip tip = new();
 
-    readonly HashSet<string> open = new(), openHeadings = new(), openItems = new();
+    // What is open: a kind of rules, and one rule in it, by key.
+    string selected = FilterLayout.Categories[0].Name, openKind = "", openRule = "";
+    bool allItems, advanced;
     List<Row> rows = new();
     List<FilterRule> all = new();
     string find = "", styling = "", tipText = "";
-    bool editedOnly;
     Point mouse = new(-1, -1), pressed;
     (FilterRule Rule, string Item)? grabbed;
     FilterRule? target;
@@ -65,6 +64,38 @@ sealed class RuleBoard : ScrollableControl
         get => rules;
         set { rules = value.ToArray(); Gather(); Arrange(); }
     }
+
+    /// <summary>The category on show when nothing is searched for.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string Selected
+    {
+        get => selected;
+        set
+        {
+            if (selected == value) return;
+            (selected, openKind) = (value, "");
+            Open1("");
+            AutoScrollPosition = Point.Empty;
+            Arrange();
+        }
+    }
+
+    /// <summary>Whether to show the rules few people change.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool Advanced
+    {
+        get => advanced;
+        set { advanced = value; Arrange(); }
+    }
+
+    /// <summary>The categories with something in them, and how much the user changed in each.</summary>
+    public List<(FilterCategory Category, int Changes)> Pages() =>
+        rules.Length == 0 ? new() : FilterLayout.Categories.Where(c => all.Any(r => CategoryOf(r) == c && Listed(r))).Select(c => (c, ChangesIn(c))).ToList();
+
+    // A tier without items has nothing to show until something is moved there, which the menu of an item can do.
+    bool Listed(FilterRule r) => IsOwn(r) || IsEdited(r) || FilterLayout.Shown(r) && (advanced || !FilterLayout.IsAdvanced(r) && Now(r) is not { Items.Count: 0 });
+
+    void Open1(string key) => (openRule, styling, allItems) = (key, "", false);
 
     /// <summary>Whether the search left nothing to show.</summary>
     public bool IsEmpty => rows.Count == 0;
@@ -107,9 +138,11 @@ sealed class RuleBoard : ScrollableControl
     List<string> ItemsOf(FilterRule now) => now.Items!.OrderByDescending(i => find != "" && Has(i)).ThenByDescending(i => worth.GetValueOrDefault(Id(now, i))).ThenBy(i => i, StringComparer.Ordinal).ToList();
     bool Has(string text) => text.Contains(find, StringComparison.OrdinalIgnoreCase);
 
-    public void Find(string text, bool onlyEdited)
+    public void Find(string text)
     {
-        (find, editedOnly) = (text, onlyEdited);
+        if (find == text) return;
+        find = text;
+        Open1("");
         AutoScrollPosition = Point.Empty;
         Arrange();
     }
@@ -139,17 +172,17 @@ sealed class RuleBoard : ScrollableControl
 
     // ----- layout -----
 
-    int Pad => Theme.Px(14);
+    static int Pad => Theme.Px(12);
     Rectangle Place(Row r) => new(0, r.Y + AutoScrollPosition.Y, ClientSize.Width, r.Height);
     Rectangle ChipPlace(Row r, int index)
     {
         var (columns, width) = Chips();
-        return new(Pad * 2 + index % columns * (width + Theme.Px(6)), r.Y + AutoScrollPosition.Y + Theme.Px(4) + index / columns * Theme.Px(40), width, Theme.Px(34));
+        return new(Pad + index % columns * (width + Theme.Px(6)), r.Y + AutoScrollPosition.Y + Theme.Px(4) + index / columns * Theme.Px(40), width, Theme.Px(34));
     }
     (int Columns, int Width) Chips()
     {
-        var room = ClientSize.Width - Pad * 4;
-        var columns = Math.Max(1, room / Theme.Px(200));
+        var room = ClientSize.Width - Pad * 3;
+        var columns = Math.Max(1, room / Theme.Px(190));
         return (columns, room / columns - Theme.Px(6));
     }
 
@@ -163,58 +196,52 @@ sealed class RuleBoard : ScrollableControl
             y += height;
         }
 
-        var filtering = find != "" || editedOnly;
-        var group = "";
-        foreach (var c in rules.Length == 0 ? Array.Empty<FilterCategory>() : FilterLayout.Categories)
+        var finding = find != "";
+        foreach (var c in rules.Length == 0 ? Array.Empty<FilterCategory>() : FilterLayout.Categories.Where(c => finding || c.Name == selected))
         {
-            var mine = all.Where(r => CategoryOf(r) == c && (FilterLayout.Shown(r) || IsEdited(r))).ToList();
-            if (editedOnly) mine = mine.Where(r => IsEdited(r) || IsOwn(r)).ToList();
-            if (find != "") mine = mine.Where(r => Has(NameOf(r)) || Has(FilterLayout.Kind(r)) || Has(c.Name) || Now(r).Items?.Any(Has) == true).ToList();
-            if (filtering && mine.Count == 0) continue;
-            if (group != c.Group) Add(Kind.Group, c, Theme.Px(46), group = c.Group);
-            Add(Kind.Category, c, Theme.Px(58), c.Name);
-            if (!filtering && !open.Contains(c.Name)) continue;
-
-            if (!filtering) Add(Kind.Hint, c, Theme.Px(38), IsAuto(c) ? AutoHint(c)
-                : c.Types.Length == 0 ? "Add a rule here to pick out bases you are looking for. Your rules go before all others."
-                : "Click the checkmark to show or hide. Click a row to see its items, then drag them to another tier. The palette changes its look.");
-            var kinds = mine.GroupBy(r => IsOwn(r) ? "Your rules" : FilterLayout.Kind(r)).ToList();
+            var mine = all.Where(r => CategoryOf(r) == c && (finding ? FilterLayout.Shown(r) || IsEdited(r) : Listed(r))).ToList();
+            if (finding) mine = mine.Where(r => Has(NameOf(r)) || Has(FilterLayout.Kind(r)) || Has(c.Name) || Now(r).Items?.Any(Has) == true).ToList();
+            if (finding && mine.Count == 0) continue;
+            Add(Kind.Category, c, Theme.Px(46), c.Name);
+            if (!finding && IsAuto(c)) Add(Kind.Hint, c, Theme.Px(30), AutoHint(c));
+            var kinds = mine.GroupBy(KindOf).ToList();
             foreach (var k in kinds)
             {
-                var heading = $"{c.Name}|{k.Key}";
-                // Long categories start with only their headings, or they would run on for pages.
-                var folds = mine.Count > 25 && kinds.Count > 1;
-                if (kinds.Count > 1 || filtering && k.Key != c.Name) Add(Kind.Heading, c, Theme.Px(36), k.Key);
-                if (folds && !filtering && !openHeadings.Contains(heading)) continue;
+                if (kinds.Count > 1) Add(Kind.Heading, c, Theme.Px(46), k.Key);
+                if (kinds.Count > 1 && !finding && openKind != k.Key) continue;
                 foreach (var r in k)
                 {
-                    Add(Kind.Rule, c, Theme.Px(48), rule: r);
+                    Add(Kind.Rule, c, Theme.Px(46), rule: r);
                     var now = Now(r);
-                    if (openItems.Contains(r.Key) && now.Items is not null)
+                    if (openRule == r.Key && now.Items is not null)
                     {
                         if (IsOwn(r)) Add(Kind.Note, c, Theme.Px(24), OwnNote, r);
-                        Add(Kind.Items, c, ((now.Items.Count + Chips().Columns) / Chips().Columns) * Theme.Px(40) + Theme.Px(10), rule: r);
+                        var chips = ChipsOf(r).Count;
+                        Add(Kind.Items, c, (chips + Chips().Columns - 1) / Chips().Columns * Theme.Px(40) + Theme.Px(12), rule: r);
                     }
                     if (styling != r.Key) continue;
-                    detail.Fill(r, now, OwnOf(r)?.Name, IsEdited(r), IsOwn(r) && !openItems.Contains(r.Key) ? OwnNote : "");
+                    detail.Fill(r, now, OwnOf(r)?.Name, IsEdited(r), IsOwn(r) && openRule != r.Key ? OwnNote : "");
+                    detail.Fit(ClientSize.Width - Pad * 3);
                     Add(Kind.Look, c, detail.PreferredSize.Height + Theme.Px(8), rule: r);
                 }
             }
-            if (!filtering && c.OwnRules != OwnRule.None) Add(Kind.Add, c, Theme.Px(52));
+            if (!finding && c.OwnRules != OwnRule.None) Add(Kind.Add, c, Theme.Px(56));
         }
         rows = made;
         AutoScrollMinSize = new Size(0, y + Theme.Px(10));
         var look = rows.FirstOrDefault(r => r.Kind == Kind.Look);
-        if (look is not null) detail.Bounds = new(new Point(Pad * 2, look.Y + AutoScrollPosition.Y), detail.PreferredSize);
+        if (look is not null) detail.Bounds = new(new Point(Pad, look.Y + AutoScrollPosition.Y), detail.PreferredSize);
         detail.Visible = look is not null;
         Invalidate();
     }
 
+    string KindOf(FilterRule r) => IsOwn(r) ? "Your rules" : FilterLayout.Kind(r);
+
     const string OwnNote = "Goes before every other rule.";
 
     string AutoHint(FilterCategory c) => c.OwnRules == OwnRule.Uniques
-        ? $"Sorted by price: T1 from {settings.AutoS} Divine, T2 from {settings.AutoA}, T3 from {settings.AutoB}, the rest low value. Drag one and it stays where you put it."
-        : $"Sorted by price: S from {settings.AutoS} Divine, A from {settings.AutoA}, B from {settings.AutoB}, C from {settings.AutoC}, the rest D. Drag one and it stays where you put it.";
+        ? $"By price: tier 1 from {settings.AutoS} Divine, tier 2 from {settings.AutoA}, tier 3 from {settings.AutoB}, the rest low value"
+        : $"By price: S from {settings.AutoS} Divine, A from {settings.AutoA}, B from {settings.AutoB}, C from {settings.AutoC}, the rest D";
 
     protected override void OnResize(EventArgs e) { base.OnResize(e); if (rules.Length > 0) Arrange(); }
     protected override void OnScroll(ScrollEventArgs e) { base.OnScroll(e); Invalidate(); }
@@ -224,14 +251,12 @@ sealed class RuleBoard : ScrollableControl
 
     // ----- parts of a row -----
 
-    static Rectangle Bar1(Rectangle p) => new(p.X, p.Y + Theme.Px(4), p.Width - Theme.Px(6), p.Height - Theme.Px(8));
-    static Rectangle ResetPlace(Rectangle p) { var b = Bar1(p); return new(b.Right - Theme.Px(86), b.Y + (b.Height - Theme.Px(30)) / 2, Theme.Px(76), Theme.Px(30)); }
-    static Rectangle AutoPlace(Rectangle p) { var reset = ResetPlace(p); return new(reset.X - Theme.Px(220), reset.Y, Theme.Px(120), reset.Height); }
-    Rectangle RuleBar(Rectangle p) => new(Pad, p.Y + Theme.Px(3), p.Width - Pad * 2 - Theme.Px(6), p.Height - Theme.Px(6));
-    Rectangle CheckPlace(Rectangle p) { var b = RuleBar(p); var d = Theme.Px(28); return new(b.X + Theme.Px(8), b.Y + (b.Height - d) / 2, d, d); }
-    Rectangle LabelPlace(Rectangle p) { var b = RuleBar(p); var w = Math.Clamp(b.Width / 4, Theme.Px(150), Theme.Px(250)); return new(b.Right - Theme.Px(62) - w, b.Y + Theme.Px(6), w, b.Height - Theme.Px(12)); }
-    Rectangle BrushPlace(Rectangle p) { var l = LabelPlace(p); return new(l.X - Theme.Px(36), l.Y, Theme.Px(30), l.Height); }
-    static Rectangle AddPlace(Rectangle p) => new(p.X + (p.Width - Theme.Px(116)) / 2, p.Y + Theme.Px(8), Theme.Px(116), Theme.Px(32));
+    Rectangle RuleBar(Rectangle p) => new(0, p.Y + Theme.Px(3), p.Width - Theme.Px(8), p.Height - Theme.Px(6));
+    Rectangle AutoPlace(Rectangle p) { var b = RuleBar(p); var w = Theme.Px(128); return new(b.Right - w, b.Y, w, b.Height); }
+    Rectangle ResetPlace(Rectangle p, bool auto) { var b = RuleBar(p); var w = Theme.Px(70); return new(b.Right - w - (auto ? Theme.Px(144) : 0), b.Y + (b.Height - Theme.Px(28)) / 2, w, Theme.Px(28)); }
+    Rectangle CheckPlace(Rectangle p) { var b = RuleBar(p); var s = Theme.SwitchSize; return new(b.X + Theme.Px(12), b.Y + (b.Height - s.Height) / 2, s.Width, s.Height); }
+    Rectangle LabelPlace(Rectangle p) { var b = RuleBar(p); var w = Math.Clamp(b.Width / 3, Theme.Px(150), Theme.Px(230)); return new(b.Right - Theme.Px(8) - w, b.Y + Theme.Px(6), w, b.Height - Theme.Px(12)); }
+    static Rectangle AddPlace(Rectangle p) => new(0, p.Y + Theme.Px(12), Theme.Px(100), Theme.Px(30));
 
     // ----- drawing -----
 
@@ -243,78 +268,78 @@ sealed class RuleBoard : ScrollableControl
         {
             var p = Place(r);
             if (p.Bottom < 0 || p.Y > ClientSize.Height) continue;
-            // What is inside an open category stands on a lighter ground.
-            if (r.Kind is not (Kind.Group or Kind.Category)) Fill(g, Open, new(0, p.Y, p.Width - Theme.Px(6), p.Height));
             switch (r.Kind)
             {
-                case Kind.Group: Write(g, r.Text, Big, p, Theme.Text, TextFormatFlags.HorizontalCenter); break;
                 case Kind.Category: DrawCategory(g, r, p); break;
-                case Kind.Hint:
-                    var hint = new Rectangle(Pad, p.Y + Theme.Px(5), p.Width - Pad * 2 - Theme.Px(6), p.Height - Theme.Px(10));
-                    Fill(g, Black, hint);
-                    Write(g, r.Text, Theme.Small, Rectangle.Inflate(hint, -Theme.Px(8), 0), Theme.Dim);
-                    break;
+                case Kind.Hint: Write(g, r.Text, Theme.Small, new(0, p.Y, p.Width, p.Height - Theme.Px(8)), Theme.Dim); break;
                 case Kind.Heading: DrawHeading(g, r, p); break;
                 case Kind.Rule: DrawRule(g, r, p); break;
-                case Kind.Note: Write(g, r.Text, Theme.Small, new(Pad * 2, p.Y, p.Width - Pad * 4, p.Height), Theme.Accent); break;
+                case Kind.Note: Write(g, r.Text, Theme.Small, new(Pad, p.Y, p.Width - Pad * 2, p.Height), Theme.Dim); break;
                 case Kind.Items: DrawItems(g, r); break;
                 case Kind.Add: Button(g, "Add rule", AddPlace(p)); break;
             }
         }
     }
 
-    static void Fill(Graphics g, Color c, Rectangle r) { using var b = new SolidBrush(c); g.FillRectangle(b, r); }
-    static void Edge(Graphics g, Color c, Rectangle r) { using var p = new Pen(c); g.DrawRectangle(p, r.X, r.Y, r.Width - 1, r.Height - 1); }
+    static void Box(Graphics g, Rectangle r, Color fill, Color? edge = null)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var path = Theme.Round(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1.5f, r.Height - 1.5f), Theme.Px(6)))
+        {
+            using var brush = new SolidBrush(fill);
+            g.FillPath(brush, path);
+            if (edge is { } e) { using var pen = new Pen(e); g.DrawPath(pen, path); }
+        }
+        g.SmoothingMode = SmoothingMode.None;
+    }
     static void Write(Graphics g, string text, Font f, Rectangle r, Color c, TextFormatFlags align = TextFormatFlags.Left) =>
         TextRenderer.DrawText(g, text, f, r, c, align | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
     void Button(Graphics g, string text, Rectangle r)
     {
-        Fill(g, r.Contains(mouse) ? KeyHot : Key, r);
-        Edge(g, Color.FromArgb(40, 80, 150), r);
-        Write(g, text, Tiny, r, Color.White, TextFormatFlags.HorizontalCenter);
+        Box(g, r, r.Contains(mouse) ? Theme.Hover : Theme.Back, Theme.Line);
+        Write(g, text, Theme.Small, r, Theme.Text, TextFormatFlags.HorizontalCenter);
     }
 
     int ChangesIn(FilterCategory c) => all.Count(r => CategoryOf(r) == c && (IsEdited(r) || IsOwn(r))) + ChosenIn(c).Count;
 
     void DrawCategory(Graphics g, Row r, Rectangle p)
     {
-        var b = Bar1(p);
-        var isOpen = open.Contains(r.Category.Name) || find != "" || editedOnly;
-        var changes = ChangesIn(r.Category);
-        Fill(g, isOpen ? Black : b.Contains(mouse) ? BarHot : Bar, b);
-        if (isOpen || changes > 0) Edge(g, isOpen ? Theme.Off : Blue, b);
-        art.Draw(g, r.Category.Picture, new(b.X + Theme.Px(8), b.Y + Theme.Px(4), b.Height - Theme.Px(8), b.Height - Theme.Px(8)));
-        var reset = ResetPlace(p);
-        Write(g, r.Text, Middle, new(b.X + Theme.Px(62), b.Y, AutoPlace(p).X - b.X - Theme.Px(70), b.Height), Color.White);
-        if (adjustable.Contains(r.Category.Name))
-        {
-            var auto = AutoPlace(p);
-            DrawCheck(g, new(auto.X, auto.Y + Theme.Px(4), Theme.Px(22), Theme.Px(22)), IsAuto(r.Category));
-            Write(g, "Auto adjust", Tiny, new(auto.X + Theme.Px(27), auto.Y, auto.Width - Theme.Px(27), auto.Height), auto.Contains(mouse) ? Color.White : Theme.Text);
-        }
-        if (changes == 0) return;
-        Write(g, changes == 1 ? "1 change" : $"{changes} changes", Tiny, new(reset.X - Theme.Px(100), b.Y, Theme.Px(90), b.Height), Blue, TextFormatFlags.Right);
-        Button(g, "RESET", reset);
+        var auto = adjustable.Contains(r.Category.Name);
+        var reset = ResetPlace(p, auto);
+        Write(g, r.Text, Big, new(0, p.Y, reset.X - Theme.Px(8), p.Height), Theme.Text);
+        if (ChangesIn(r.Category) > 0) Button(g, "Reset", reset);
+        if (!auto) return;
+        var at = AutoPlace(p);
+        Write(g, "Auto adjust", Theme.Small, new(at.X, at.Y, at.Width - Theme.SwitchSize.Width - Theme.Px(6), at.Height), at.Contains(mouse) ? Theme.Text : Theme.Dim, TextFormatFlags.Right);
+        Theme.Switch(g, new(new Point(at.Right - Theme.SwitchSize.Width, at.Y + (at.Height - Theme.SwitchSize.Height) / 2), Theme.SwitchSize), IsAuto(r.Category));
     }
 
+    /// <summary>A kind of rules: what it is and how much of it is on.</summary>
     void DrawHeading(Graphics g, Row r, Rectangle p)
     {
-        var folds = Folds(r);
-        var x = Pad;
-        if (folds)
-        {
-            var isOpen = openHeadings.Contains($"{r.Category.Name}|{r.Text}") || find != "" || editedOnly;
-            Theme.Chevron(g, Pad + Theme.Px(8), p.Y + p.Height / 2f + Theme.Px(3), up: isOpen, Theme.Dim);
-            x += Theme.Px(22);
-        }
-        Write(g, r.Text, RowFont, new(x, p.Y + Theme.Px(6), p.Width - x - Pad, p.Height - Theme.Px(6)), folds && p.Contains(mouse) ? Theme.Text : Theme.Dim);
+        if (find != "") { Write(g, r.Text, RowFont, new(0, p.Y + Theme.Px(12), p.Width, p.Height - Theme.Px(12)), Theme.Dim); return; }
+        var b = RuleBar(p);
+        var isOpen = openKind == r.Text;
+        Box(g, b, b.Contains(mouse) ? Theme.Hover : isOpen ? Theme.Back : Theme.Surface, isOpen ? Theme.Line : null);
+        var mine = all.Where(x => CategoryOf(x) == r.Category && KindOf(x) == r.Text && Listed(x)).ToList();
+        var shown = mine.Count(x => Now(x).State == RuleState.Show);
+        var side = Theme.Px(150);
+        Write(g, r.Text, RowFont, new(Pad, b.Y, b.Width - side - Pad, b.Height), shown > 0 || isOpen ? Theme.Text : Theme.Dim);
+        if (mine.Any(IsEdited)) Dot(g, Pad, r.Text, b, b.Width - side - Pad);
+        Write(g, shown == 0 ? "Hidden" : shown == mine.Count ? "Shown" : $"{shown} of {mine.Count} shown", Theme.Small, new(b.Right - side, b.Y, side - Theme.Px(34), b.Height), Theme.Dim, TextFormatFlags.Right);
+        Theme.Chevron(g, b.Right - Theme.Px(17), b.Y + b.Height / 2f, up: isOpen, Theme.Dim);
+        g.SmoothingMode = SmoothingMode.None;
     }
 
-    bool Folds(Row r)
+    // Marks what the user changed, right behind its name.
+    static void Dot(Graphics g, int left, string name, Rectangle b, int room)
     {
-        var mine = all.Where(x => CategoryOf(x) == r.Category && (FilterLayout.Shown(x) || IsEdited(x))).ToList();
-        return find == "" && !editedOnly && mine.Count > 25;
+        var x = left + Math.Min(TextRenderer.MeasureText(name, RowFont).Width, room - Theme.Px(10));
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var dot = new SolidBrush(Theme.Accent);
+        g.FillEllipse(dot, x, b.Y + b.Height / 2f - Theme.Px(3), Theme.Px(6), Theme.Px(6));
+        g.SmoothingMode = SmoothingMode.None;
     }
 
     void DrawRule(Graphics g, Row r, Rectangle p)
@@ -324,69 +349,44 @@ sealed class RuleBoard : ScrollableControl
         var shown = now.State == RuleState.Show;
         var b = RuleBar(p);
         var on = target?.Key == was.Key;
-        Fill(g, on ? KeyHot : b.Contains(mouse) ? shown ? BarHot : Bar : shown ? Bar : BarOff, b);
-        if (on) Edge(g, Theme.Accent, b);
-
+        Box(g, b, on || b.Contains(mouse) ? Theme.Hover : Theme.Surface, on ? Theme.Accent : openRule == was.Key || styling == was.Key ? Theme.Line : null);
         var check = CheckPlace(p);
-        DrawCheck(g, check, shown);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Theme.Switch(g, check, shown);
 
         var label = LabelPlace(p);
-        var brush = BrushPlace(p);
-        int picture = Theme.Px(30), pictures = now.Items is null ? 0 : picture * 4 + Theme.Px(44), left = check.Right + Theme.Px(10);
-        var room = brush.X - left - Theme.Px(8);
-        // In a narrow window the pictures make way for the name.
-        if (room < pictures + Theme.Px(150)) pictures = 0;
+        int left = check.Right + Theme.Px(12), counted = now.Items is null ? 0 : Theme.Px(80), room = label.X - left - counted - Theme.Px(8);
         var name = NameOf(was);
-        Write(g, name.ToUpperInvariant(), RowFont, new(left, b.Y, room - pictures, b.Height), shown ? Color.White : Theme.Dim);
-        if (IsEdited(was))
-        {
-            var x = left + Math.Min(TextRenderer.MeasureText(name.ToUpperInvariant(), RowFont).Width, room - pictures - Theme.Px(10));
-            using var dot = new SolidBrush(Blue);
-            g.FillEllipse(dot, x, b.Y + b.Height / 2f - Theme.Px(3), Theme.Px(6), Theme.Px(6));
-        }
-        g.SmoothingMode = SmoothingMode.None;
-
-        List<string>? items = now.Items is null ? null : ItemsOf(now);
-        if (pictures > 0)
-        {
-            var x = brush.X - Theme.Px(8) - pictures;
-            foreach (var i in items!.Take(4)) { art.Draw(g, i, new(x, b.Y + (b.Height - picture) / 2, picture, picture), shown ? 1 : 0.55f); x += picture; }
-            if (items!.Count > 4) Write(g, $"+{items.Count - 4}", Tiny, new(x, b.Y, Theme.Px(44), b.Height), shown ? Color.White : Theme.Dim);
-        }
-        Write(g, Brush, Glyphs, brush, styling == was.Key ? Theme.Accent : brush.Contains(mouse) ? Color.White : Theme.Dim, TextFormatFlags.HorizontalCenter);
-
-        LabelArt.Tile(g, label, now.Look, items?.FirstOrDefault() ?? name, faded: !shown);
-        var end = new Rectangle(label.Right + Theme.Px(6), b.Y, Theme.Px(24), b.Height);
-        if (shown && now.Look.Sound is not null) Write(g, Speaker, Glyphs, end, Theme.Text, TextFormatFlags.HorizontalCenter);
-        if (shown) LabelArt.MapIcon(g, now.Look.Icon, new(end.Right + Theme.Px(2), b.Y + (b.Height - Theme.Px(22)) / 2, Theme.Px(22), Theme.Px(22)));
+        Write(g, name, RowFont, new(left, b.Y, room, b.Height), shown ? Theme.Text : Theme.Dim);
+        if (IsEdited(was)) Dot(g, left, name, b, room);
+        if (counted > 0) Write(g, now.Items!.Count == 1 ? "1 item" : $"{now.Items.Count} items", Theme.Small, new(label.X - counted - Theme.Px(8), b.Y, counted, b.Height), Theme.Dim, TextFormatFlags.Right);
+        LabelArt.Tile(g, label, now.Look, now.Items is { Count: > 0 } ? ItemsOf(now)[0] : name, faded: !shown);
     }
 
-    static void DrawCheck(Graphics g, Rectangle check, bool on)
+    /// <summary>What an open rule offers: its items, the most valuable first, and what can be done with it.</summary>
+    List<(Chip Chip, string Text)> ChipsOf(FilterRule r)
     {
-        Fill(g, on ? Tick : Key, check);
-        Edge(g, Color.FromArgb(70, 110, 170), check);
-        var inner = Rectangle.Inflate(check, -check.Width / 4, -check.Width / 4);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var pen = new Pen(Color.White, Math.Max(1.5f, Theme.Px(2) * 0.8f));
-        g.DrawRectangle(pen, inner);
-        if (on) g.DrawLines(pen, new[] { new PointF(inner.X + inner.Width * 0.2f, inner.Y + inner.Height * 0.5f), new PointF(inner.X + inner.Width * 0.45f, inner.Y + inner.Height * 0.75f), new PointF(inner.X + inner.Width * 0.85f, inner.Y + inner.Height * 0.2f) });
+        var items = ItemsOf(Now(r));
+        var few = !allItems && items.Count > FewItems + 1;
+        var chips = items.Take(few ? FewItems : items.Count).Select(i => (Chip.Item, i)).ToList();
+        if (few) chips.Add((Chip.All, $"Show all {items.Count}"));
+        chips.Add((Chip.Add, "+ Add item"));
+        chips.Add((Chip.Look, styling == r.Key ? "Close look" : "Change look"));
+        return chips;
     }
 
     void DrawItems(Graphics g, Row r)
     {
-        var now = Now(r.Rule!);
-        var items = ItemsOf(now);
-        for (var i = 0; i <= items.Count; i++)
+        var chips = ChipsOf(r.Rule!);
+        for (var i = 0; i < chips.Count; i++)
         {
             var p = ChipPlace(r, i);
             if (p.Bottom < 0 || p.Y > ClientSize.Height) continue;
-            if (i == items.Count) { Button(g, "+ Add item", p); continue; }
-            var added = settings.Rules.GetValueOrDefault(r.Rule!.Key)?.Add.Contains(items[i]) == true || settings.ItemTiers.ContainsKey(Id(now, items[i]));
-            Fill(g, p.Contains(mouse) ? Theme.Line : Theme.Surface, p);
-            if (added || find != "" && Has(items[i])) Edge(g, added ? Blue : Theme.Accent, p);
-            art.Draw(g, items[i], new(p.X + Theme.Px(3), p.Y + Theme.Px(3), Theme.Px(28), Theme.Px(28)));
-            Write(g, items[i], Theme.Small, new(p.X + Theme.Px(35), p.Y, p.Width - Theme.Px(38), p.Height), Theme.Text);
+            var (chip, text) = chips[i];
+            if (chip != Chip.Item) { Button(g, text, p); continue; }
+            var mine = settings.Rules.GetValueOrDefault(r.Rule!.Key)?.Add.Contains(text) == true || settings.ItemTiers.ContainsKey(Id(r.Rule!, text));
+            Box(g, p, p.Contains(mouse) ? Theme.Hover : Theme.Surface, mine || find != "" && Has(text) ? Theme.Accent : null);
+            art.Draw(g, text, new(p.X + Theme.Px(5), p.Y + Theme.Px(4), Theme.Px(26), Theme.Px(26)));
+            Write(g, text, Theme.Small, new(p.X + Theme.Px(35), p.Y, p.Width - Theme.Px(38), p.Height), Theme.Text);
         }
     }
 
@@ -394,22 +394,22 @@ sealed class RuleBoard : ScrollableControl
 
     Row? RowAt(Point at) => rows.FirstOrDefault(r => Place(r).Contains(at));
 
-    string? ItemAt(Row r, Point at, out bool add)
+    (Chip Chip, string Text)? ChipAt(Row r, Point at)
     {
-        add = false;
         if (r.Kind != Kind.Items) return null;
-        var items = ItemsOf(Now(r.Rule!));
-        for (var i = 0; i <= items.Count; i++)
-            if (ChipPlace(r, i).Contains(at)) { add = i == items.Count; return add ? null : items[i]; }
+        var chips = ChipsOf(r.Rule!);
+        for (var i = 0; i < chips.Count; i++) if (ChipPlace(r, i).Contains(at)) return chips[i];
         return null;
     }
+
+    string? ItemAt(Row r, Point at) => ChipAt(r, at) is { Chip: Chip.Item } c ? c.Text : null;
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
         Focus();
         pressed = e.Location;
-        grabbed = e.Button == MouseButtons.Left && RowAt(e.Location) is { Kind: Kind.Items } r && ItemAt(r, e.Location, out _) is { } item ? (r.Rule!, item) : null;
+        grabbed = e.Button == MouseButtons.Left && RowAt(e.Location) is { Kind: Kind.Items } r && ItemAt(r, e.Location) is { } item ? (r.Rule!, item) : null;
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -426,14 +426,21 @@ sealed class RuleBoard : ScrollableControl
             return;
         }
         var row = RowAt(e.Location);
-        var clickable = row is not null && (row.Kind is Kind.Category or Kind.Rule || row.Kind == Kind.Heading && Folds(row) || row.Kind == Kind.Add && AddPlace(Place(row)).Contains(mouse) || row.Kind == Kind.Items && (ItemAt(row, mouse, out var add) is not null || add));
+        var clickable = row is not null && row.Kind switch
+        {
+            Kind.Rule => true,
+            Kind.Heading => find == "",
+            Kind.Category => adjustable.Contains(row.Category.Name) && AutoPlace(Place(row)).Contains(mouse) || ChangesIn(row.Category) > 0 && ResetPlace(Place(row), adjustable.Contains(row.Category.Name)).Contains(mouse),
+            Kind.Add => AddPlace(Place(row)).Contains(mouse),
+            _ => ChipAt(row, mouse) is not null
+        };
         Cursor = clickable ? Cursors.Hand : Cursors.Default;
         var says = row?.Kind switch
         {
             Kind.Rule when CheckPlace(Place(row)).Contains(mouse) => Now(row.Rule!).State == RuleState.Show ? "Shown. Click to hide." : "Click to show",
-            Kind.Rule when BrushPlace(Place(row)).Contains(mouse) || LabelPlace(Place(row)).Contains(mouse) => "Change the look, sound and limits",
+            Kind.Rule when LabelPlace(Place(row)).Contains(mouse) => "Change the look, sound and limits",
             Kind.Category when adjustable.Contains(row.Category.Name) && AutoPlace(Place(row)).Contains(mouse) => "Keep items in the tier their current price asks for",
-            Kind.Items when ItemAt(row, mouse, out _) is { } item => $"{item}{Worth(row.Rule!, item)}\nDrag to another tier, or right-click",
+            Kind.Items when ItemAt(row, mouse) is { } item => $"{item}{Worth(row.Rule!, item)}\nDrag to another tier, or right-click",
             _ => ""
         };
         if (says != tipText) tip.SetToolTip(this, tipText = says);
@@ -450,22 +457,25 @@ sealed class RuleBoard : ScrollableControl
         var p = Place(r);
         if (r.Kind == Kind.Items)
         {
-            var item = ItemAt(r, e.Location, out var add);
-            if (add) PickItem(r.Rule!);
-            else if (item is not null) ItemMenu(r.Rule!, item).Show(this, e.Location);
+            switch (ChipAt(r, e.Location))
+            {
+                case { Chip: Chip.Item } c: ItemMenu(r.Rule!, c.Text).Show(this, e.Location); break;
+                case { Chip: Chip.Add }: PickItem(r.Rule!); break;
+                case { Chip: Chip.Look }: Style(r.Rule!); break;
+                case { Chip: Chip.All }: allItems = true; Arrange(); break;
+            }
             return;
         }
         if (e.Button != MouseButtons.Left) return;
         switch (r.Kind)
         {
-            case Kind.Category when ResetPlace(p).Contains(e.Location) && ChangesIn(r.Category) > 0: ResetCategory(r.Category); break;
+            case Kind.Category when ResetPlace(p, adjustable.Contains(r.Category.Name)).Contains(e.Location) && ChangesIn(r.Category) > 0: ResetCategory(r.Category); break;
             case Kind.Category when adjustable.Contains(r.Category.Name) && AutoPlace(p).Contains(e.Location): ToggleAuto(r.Category); break;
-            case Kind.Category when find == "" && !editedOnly: Toggle(open, r.Category.Name); break;
-            case Kind.Heading when Folds(r): Toggle(openHeadings, $"{r.Category.Name}|{r.Text}"); break;
+            case Kind.Heading when find == "": StayAt(r, () => { openKind = openKind == r.Text ? "" : r.Text; Open1(""); }); break;
             case Kind.Add when AddPlace(p).Contains(e.Location): AddRule(r.Category); break;
             case Kind.Rule when CheckPlace(p).Contains(e.Location): Check(r.Rule!); break;
-            case Kind.Rule when Now(r.Rule!).Items is null || e.X >= BrushPlace(p).X: Style(r.Rule!); break;
-            case Kind.Rule: Toggle(openItems, r.Rule!.Key); break;
+            case Kind.Rule when Now(r.Rule!).Items is null || LabelPlace(p).Contains(e.Location): StayAt(r, () => { if (openRule != r.Rule!.Key) { var close = styling == r.Rule.Key; Open1(""); styling = close ? r.Rule.Key : ""; } Style(r.Rule!); }); break;
+            case Kind.Rule: StayAt(r, () => Open1(openRule == r.Rule!.Key ? "" : r.Rule!.Key)); break;
         }
     }
 
@@ -475,9 +485,14 @@ sealed class RuleBoard : ScrollableControl
         return (worth.TryGetValue(id, out var w) && w > 0 ? $"\n{w:0.####} Divine" : "") + (settings.ItemTiers.GetValueOrDefault(id) == AutoTiers.Hide ? "\nYou chose to hide this item" : "");
     }
 
-    void Toggle(HashSet<string> set, string key)
+    /// <summary>Opens or closes something without moving the clicked row, though what was open above it closes.</summary>
+    void StayAt(Row r, Action change)
     {
-        if (!set.Remove(key)) set.Add(key);
+        var y = Place(r).Y;
+        change();
+        Arrange();
+        if (rows.FirstOrDefault(x => x.Kind == r.Kind && x.Text == r.Text && x.Rule?.Key == r.Rule?.Key && x.Category == r.Category) is not { } now) return;
+        AutoScrollPosition = new(0, Math.Max(0, now.Y - y));
         Arrange();
     }
 
@@ -516,8 +531,8 @@ sealed class RuleBoard : ScrollableControl
         // Left from a rule deleted by hand in the settings file.
         settings.Rules.Remove(own.Key);
         settings.OwnRules.Add(own);
-        openHeadings.Add($"{c.Name}|Your rules");
-        openItems.Add(own.Key);
+        openKind = "Your rules";
+        Open1(own.Key);
         Edited();
         if (rows.FirstOrDefault(r => r.Rule?.Key == own.Key) is { } row) AutoScrollPosition = new(0, Math.Max(0, row.Y - Theme.Px(120)));
         Arrange();

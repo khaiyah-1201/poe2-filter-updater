@@ -48,15 +48,16 @@ Install the [.NET SDK](https://dotnet.microsoft.com/download) (7 or later) and r
 
 ## Edit the filter
 
-**Filter > Editor** changes the filter you build on, laid out like FilterBlade. Open a category or search for an item, then:
+**Filter > Editor** changes the filter you build on. Pick a category on the left or search for an item, then:
 
-- click the checkmark to show or hide a rule
+- flip the switch of a rule to show or hide it
 - click a row to see its items, and drag them to another tier; right-click one to move or remove it
-- click the palette to change colours, text size, sound, beam, map icon and limits such as stack size or item level
+- click its label to change colours, text size, sound, beam, map icon and limits such as stack size or item level
 - press **Add rule** to make a rule of your own for items you choose; it goes before all others
+- turn on **Advanced** for the rules few people change, such as extra looks and salvage
 
 Changes are saved as you make them and written with the next update. They are kept apart from the filter,
-so they stay when prices or the filter itself change. **Reset this rule** and **Reset all** undo your changes. It needs a filter made by NeverSink or FilterBlade.
+so they stay when prices or the filter itself change. A dot marks what you changed. **Reset this rule**, **Reset** and **Reset all** undo your changes. It needs a filter made by NeverSink or FilterBlade.
 
 ## Auto adjust
 

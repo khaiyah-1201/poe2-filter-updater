@@ -11,6 +11,7 @@ sealed class RuleDetail : TableLayoutPanel
     readonly TableLayoutPanel numbers = new() { AutoSize = true, ColumnCount = 2, Margin = Padding.Empty };
     readonly TextBox name = new() { BorderStyle = BorderStyle.None, PlaceholderText = "Rule name", AccessibleName = "Rule name", MaxLength = 40 };
     readonly Field nameField;
+    readonly TableLayoutPanel side;
     readonly DarkButton reset = new() { Margin = new Padding(0, Theme.Px(8), 0, 0) };
     FilterRule? was;
     bool filling;
@@ -29,7 +30,7 @@ sealed class RuleDetail : TableLayoutPanel
         nameField = new Field(name, 230) { Margin = new Padding(0, 0, 0, Theme.Px(6)) };
         look.Margin = new Padding(0, 0, Theme.Px(10), 0);
         Controls.Add(look);
-        var side = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = Padding.Empty };
+        side = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = Padding.Empty };
         foreach (var c in new Control[] { nameField, state, about, numbers, reset }) side.Controls.Add(c);
         Controls.Add(side);
 
@@ -37,6 +38,15 @@ sealed class RuleDetail : TableLayoutPanel
         state.SelectedIndexChanged += (_, _) => { if (!filling) Edited?.Invoke(was!, e => e.State = ((StateChoice)state.SelectedItem!).State); };
         name.TextChanged += (_, _) => { if (!filling) Renamed?.Invoke(was!, name.Text); };
         reset.Click += (_, _) => Reset?.Invoke(was!);
+    }
+
+    /// <summary>Puts the two parts below each other when there is no room for them side by side.</summary>
+    public void Fit(int width)
+    {
+        var at = look.PreferredSize.Width + side.PreferredSize.Width + Theme.Px(12) <= width ? new TableLayoutPanelCellPosition(1, 0) : new(0, 1);
+        if (GetCellPosition(side) == at) return;
+        RowCount = at.Row + 1;
+        SetCellPosition(side, at);
     }
 
     /// <param name="was">The rule as the filter has it.</param>

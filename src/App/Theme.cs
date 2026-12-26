@@ -75,6 +75,23 @@ static class Theme
         g.DrawLines(pen, new[] { new PointF(x - w, y - h), new PointF(x, y + h), new PointF(x + w, y - h) });
     }
 
+    public static Size SwitchSize => new(Px(38), Px(20));
+
+    public static void Switch(Graphics g, Rectangle r, bool on, bool enabled = true, bool focused = false)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float pad = Px(3), knob = r.Height - pad * 2;
+        using (var path = Round(new RectangleF(r.X + 1, r.Y, r.Width - 2, r.Height - 1), r.Height / 2f))
+        {
+            using var fill = new SolidBrush(!on ? Back : enabled ? Accent : Off);
+            g.FillPath(fill, path);
+            using var edge = new Pen(focused ? Text : on ? fill.Color : Off);
+            g.DrawPath(edge, path);
+        }
+        using var dot = new SolidBrush(on ? Side : enabled ? Dim : Off);
+        g.FillEllipse(dot, on ? r.Right - 1 - pad - knob : r.X + 1 + pad, r.Y + pad - 0.5f, knob, knob);
+    }
+
     public static readonly ToolStripRenderer Menu = new ToolStripProfessionalRenderer(new MenuColours()) { RoundedEdges = false };
 
     sealed class MenuColours : ProfessionalColorTable
@@ -118,7 +135,7 @@ sealed class DarkButton : Button
 /// <summary>A check box drawn as a switch.</summary>
 sealed class Toggle : CheckBox
 {
-    static int Track => Theme.Px(38);
+    static int Track => Theme.SwitchSize.Width;
 
     public Toggle() { AutoSize = true; Cursor = Cursors.Hand; }
 
@@ -129,17 +146,7 @@ sealed class Toggle : CheckBox
     {
         var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? Theme.Back);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        float h = Theme.Px(20), top = (Height - h) / 2f, pad = Theme.Px(3), knob = h - pad * 2;
-        using (var path = Theme.Round(new RectangleF(1, top, Track - 2, h - 1), h / 2))
-        {
-            using var fill = new SolidBrush(!Checked ? Theme.Surface : Enabled ? Theme.Accent : Theme.Off);
-            g.FillPath(fill, path);
-            using var edge = new Pen(Focused && ShowFocusCues ? Theme.Text : Checked ? fill.Color : Theme.Line);
-            g.DrawPath(edge, path);
-        }
-        using (var dot = new SolidBrush(Checked ? Theme.Side : Enabled ? Theme.Dim : Theme.Off))
-            g.FillEllipse(dot, Checked ? Track - 1 - pad - knob : 1 + pad, top + pad - 0.5f, knob, knob);
+        Theme.Switch(g, new(new Point(0, (Height - Theme.SwitchSize.Height) / 2), Theme.SwitchSize), Checked, Enabled, Focused && ShowFocusCues);
         if (Text != "")
             TextRenderer.DrawText(g, Text, Font, new Rectangle(Track + Theme.Px(6), 0, Width, Height), Enabled ? Theme.Text : Theme.Off,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
