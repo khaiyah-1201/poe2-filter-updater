@@ -90,6 +90,20 @@ public class FilterEditorTests
         Assert.Equal(20, Assert.Single(r.Numbers).Value);
     }
 
+    [Theory]
+    [InlineData("300 0 0 255", "1 300", "Red", "0 Red Star", 40)]
+    [InlineData("1 2 3\n4", "1 300", "Red", "0 Red Star", 40)]
+    [InlineData("1 2 3", "17 300", "Red", "0 Red Star", 40)]
+    [InlineData("1 2 3", "1 301", "Red", "0 Red Star", 40)]
+    [InlineData("1 2 3", "1 300", "Red Forever", "0 Red Star", 40)]
+    [InlineData("1 2 3", "1 300", "Red", "3 Red Star", 40)]
+    [InlineData("1 2 3", "1 300", "Red", "0 Red Star", 46)]
+    public void LooksTheGameWouldRejectAreInvalid(string text, string sound, string effect, string icon, int font)
+    {
+        Assert.False(new RuleLook(font, text, "1 2 3", null, sound, effect, icon).IsValid);
+        Assert.True(new RuleLook(40, "1 2 3", "1 2 3", null, "1 300", "Red Temp", "0 Red Star").IsValid);
+    }
+
     [Fact]
     public void ABadLookIsIgnored() =>
         Assert.Equal(45, Rule("currency a", Edit("currency a", new() { Look = new(99, "x", null, null, null, null, null) })).Look.Font);
@@ -121,29 +135,6 @@ public class FilterEditorTests
     }
 
     [Fact]
-    public void HandPlacedItemsBeatTheMarket()
-    {
-        var edits = new Dictionary<string, RuleEdit>
-        {
-            ["currency a"] = new() { State = RuleState.Hide }, ["currency b"] = new() { Add = { "Mirror" } }, ["uniques t1"] = new() { State = RuleState.Hide }
-        };
-        var claimed = FilterEditor.Claimed(Filter, edits);
-        Assert.Equal(new HashSet<(bool, string)> { (false, "Chaos Orb"), (false, "Divine Orb"), (false, "Mirror"), (true, "Heavy Belt") }, claimed);
-        Rule Market(string name, bool unique = false) => new(Tier.S, name, unique, null, 5, false, "");
-        var (shown, _) = Tiering.Choose(new[] { Market("Divine Orb"), Market("Exalted Orb"), Market("Heavy Belt", true), Market("Heavy Belt") }, new Dictionary<string, string>(), claimed, Known);
-        Assert.Equal(new[] { "Exalted Orb", "Heavy Belt" }, shown.Select(r => r.Id));
-    }
-
-    [Fact]
-    public void RestyledRulesBeatTheMarketAndNumbersAloneDoNot()
-    {
-        HashSet<(bool, string)> With(RuleEdit e) => FilterEditor.Claimed(Filter, new Dictionary<string, RuleEdit> { ["currency a"] = e });
-        Assert.Equal(2, With(new() { Look = new(20, null, null, null, null, null, null) }).Count);
-        Assert.Empty(With(new() { Numbers = { ["StackSize >="] = 9 } }));
-        Assert.Empty(With(new() { State = RuleState.Off }));
-    }
-
-    [Fact]
     public void AddedRulesGoFirstAndNeedItems()
     {
         var own = new[] { new CustomRule { Id = 1, Category = "Highlight specific bases" }, new CustomRule { Id = 2, Category = "Uniques" }, new CustomRule { Id = 3, Category = "Currency" } };
@@ -155,8 +146,8 @@ public class FilterEditorTests
         Assert.StartsWith("Show # Your rule 1\n\tRarity Normal Magic Rare\n\tItemLevel >= 82\n\tBaseType == \"Ring\"\n\tSetFontSize 45\n", text);
         Assert.Contains("\n\nHide # Your rule 3\n\tBaseType == \"Mirror\"\n", text);
         Assert.DoesNotContain("rule 2", text);
-        var all = FilterWriter.Write(new List<Rule> { new(Tier.S, "Mirror", false, null, 500, false, "") }, 1, new Settings(), "", null, text);
-        Assert.True(all.IndexOf("Your rule 1") < all.IndexOf("Tier S"));
+        var all = FilterWriter.Write(Filter, text);
+        Assert.True(all.IndexOf("Your rule 1") < all.IndexOf("$tier->a"));
     }
 
     [Fact]
@@ -186,21 +177,6 @@ public class FilterEditorTests
     {
         var r = Rule(key, Filter);
         Assert.Equal((category, name), (FilterLayout.Of(r).Name, FilterLayout.Name(r)));
-    }
-
-    [Fact]
-    public void ChosenTiersReplaceTheMarkets()
-    {
-        var market = new Rule[] { new(Tier.S, "Mirror", false, null, 500, true, ""), new(Tier.None, "Ring", true, null, 1, false, ""), new(Tier.A, "Chaos Orb", false, null, 9, true, "") };
-        var (shown, hidden) = Tiering.Choose(market, new Dictionary<string, string>
-        {
-            ["Mirror"] = "Hide", ["unique Ring"] = "A", ["Chaos Orb"] = "Filter", ["Divine Orb"] = "B", ["Gone"] = "S", ["Exalted Orb"] = "nonsense"
-        }, new HashSet<(bool, string)>(), Known);
-        Assert.Equal(new[] { ("unique Ring", Tier.A), ("Divine Orb", Tier.B) }, shown.Select(r => (r.Id, r.Tier)));
-        Assert.Equal("Mirror", Assert.Single(hidden).Id);
-        var text = FilterWriter.Write(shown, 100, new Settings(), "", hidden);
-        Assert.Contains("Hide # Hidden by you\n\tBaseType == \"Mirror\"\n", text);
-        Assert.True(text.IndexOf("Hide #") < text.IndexOf("Show #"));
     }
 
     [Fact]

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace Poe2Multitool;
 
@@ -13,16 +12,13 @@ public sealed class Settings
     public int IntervalMinutes { get; set; } = 60;
     /// <summary>Index into RareStrictness.Levels. Null leaves the base filter's rare rules as they are.</summary>
     public int? RareStrictness { get; set; }
-    /// <summary>What older versions called the highlight style. Only read, by KeepOldStyle.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public HighlightStyle Highlight { get; set; }
-    /// <summary>Labels edited by the user, by Highlights.Key. The others look like the filter's own tiers.</summary>
-    public Dictionary<string, LabelStyle> Styles { get; set; } = new();
     /// <summary>The user's changes to the rules of the filter they build on, by the rule's tag.</summary>
     public Dictionary<string, RuleEdit> Rules { get; set; } = new();
     /// <summary>Rules the user added.</summary>
     public List<CustomRule> OwnRules { get; set; } = new();
-    /// <summary>Items the user set a tier for, by Rule.Id: S, A, B, C, Hide, or Filter to leave them to the filter.</summary>
+    /// <summary>Categories of the editor whose items stay in the filter's tiers instead of following their price.</summary>
+    public List<string> AutoOff { get; set; } = new();
+    /// <summary>Items the user set a tier for, by AutoTiers.Id: S, A, B, C, D, Hide, or Filter to leave them to the filter.</summary>
     public Dictionary<string, string> ItemTiers { get; set; } = new();
     /// <summary>Price the Ritual window. Off until the user turns it on, because it reads the screen.</summary>
     public bool RitualOverlay { get; set; }
@@ -38,15 +34,13 @@ public sealed class Settings
     public int RitualDelay { get; set; } = 450;
     /// <summary>Show prices in Chaos Orbs instead of Exalted Orbs. Display only: tiers are measured in Divine Orbs.</summary>
     public bool ShowChaos { get; set; }
-    /// <summary>Below this many listings a price is not trusted enough for the top tiers.</summary>
+    /// <summary>Below this many listings a price is not trusted enough for the top tier.</summary>
     public int MinListings { get; set; } = 5;
-    // Minimum value of each tier, in Divine Orbs.
-    public double TierS { get; set; } = 5;
-    public double TierA { get; set; } = 1;
-    public double TierB { get; set; } = 0.2;
-    public double TierC { get; set; } = 0.03;
-
-    public double Floor(Tier tier) => tier switch { Tier.S => TierS, Tier.A => TierA, Tier.B => TierB, _ => TierC };
+    // What an item has to be worth for each tier, in Divine Orbs.
+    public double AutoS { get; set; } = 1;
+    public double AutoA { get; set; } = 0.05;
+    public double AutoB { get; set; } = 0.01;
+    public double AutoC { get; set; } = 0.002;
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -67,16 +61,6 @@ public sealed class Settings
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // stays where it is and keeps working
     }
 
-    /// <summary>The highlight style is no longer a setting. Labels it gave a look of their own keep it, as if edited by hand.</summary>
-    public void KeepOldStyle()
-    {
-        if (Highlight == HighlightStyle.MatchFilter) return;
-        var look = Highlights.Create(Highlight, "").With(Styles);
-        foreach (var tier in Highlights.Tiers)
-            foreach (var unique in new[] { true, false }) Styles[Highlights.Key(tier, unique)] = look.For(tier, unique);
-        Highlight = HighlightStyle.MatchFilter;
-    }
-
     static string FilePath => Path.Combine(Folder, "settings.json");
 
     public static Settings Load()
@@ -84,8 +68,7 @@ public sealed class Settings
         if (File.Exists(FilePath))
         {
             var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
-            s.Styles ??= new();
-            s.KeepOldStyle();
+            s.AutoOff ??= new();
             s.Rules = (s.Rules ?? new()).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value);
             foreach (var e in s.Rules.Values) (e.Numbers, e.Add, e.Remove) = (e.Numbers ?? new(), e.Add ?? new(), e.Remove ?? new());
             s.ItemTiers ??= new();

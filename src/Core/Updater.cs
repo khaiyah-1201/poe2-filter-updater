@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Poe2Multitool;
 
-public sealed record UpdateResult(string League, double DivinePrice, List<PricedItem> Items, List<Rule> Rules,
+public sealed record UpdateResult(string League, double DivinePrice, List<PricedItem> Items, Dictionary<string, (Tier Tier, bool Shown)> Placed,
     string OutputPath, bool Changed, int TierChanges, List<string> Skipped)
 {
     /// <summary>Chaos Orb price in Exalted Orbs, or 0 when nobody has priced it yet.</summary>
@@ -46,23 +46,21 @@ public sealed class Updater
         progress?.Report("Reading item names...");
         var pictures = await KnownItems(ct);
         var known = pictures.Keys.ToHashSet();
-        var claimed = FilterEditor.Claimed(baseText, s.Rules);
-        baseText = FilterEditor.Apply(baseText, s.Rules, known);
         var items = await client.Prices(league.Name, pictures, progress, ct);
         if (!items.Any(i => i.Price > 0)) throw new InvalidOperationException($"No prices yet for {league.Name}.");
 
         var divine = items.FirstOrDefault(i => i.BaseType == "Divine Orb" && i.Price > 0)?.Price ?? throw new InvalidOperationException($"No Divine Orb price yet for {league.Name}.");
-        var rules = Tiering.Build(items, divine, s, known);
-        if (rules.Count == 0) throw new InvalidOperationException("No priced item matched a known item name.");
-        var skipped = items.Where(i => i.Price > 0 && !known.Contains(Tiering.GameName(i.BaseType, known))).Select(i => i.BaseType).Distinct().ToList();
+        var skipped = items.Where(i => i.Price > 0 && !known.Contains(i.BaseType) && !i.BaseType.StartsWith("Uncut ")).Select(i => i.BaseType).Distinct().ToList();
 
-        (rules, var hidden) = Tiering.Choose(rules, s.ItemTiers, claimed, known);
-        var body = FilterWriter.Write(rules, divine, s, baseText, hidden, FilterEditor.OwnRules(s.OwnRules, s.Rules, known));
+        var rules = FilterEditor.Read(baseText);
+        var edits = AutoTiers.Edits(rules, s, items, divine, known);
+        var placed = AutoTiers.Placed(rules, edits);
+        var body = FilterWriter.Write(FilterEditor.Apply(baseText, edits, known), FilterEditor.OwnRules(s.OwnRules, s.Rules, known) + AutoTiers.HiddenRules(s.ItemTiers, known));
         var changed = !File.Exists(output) || Body(await File.ReadAllTextAsync(output, ct)) != body;
         if (changed)
             AtomicFile.Write(output, $"{FilterWriter.Marker}\n# League: {league.Name}. Updated {DateTime.Now:yyyy-MM-dd HH:mm}. Prices: poe.ninja\n" + body);
 
-        return new(league.Name, divine, items, rules, output, changed, TierChanges(league.Name, rules), skipped);
+        return new(league.Name, divine, items, placed, output, changed, TierChanges(league.Name, placed), skipped);
     }
 
     /// <summary>The filter to build on at the chosen rare strictness, which is what the user edits.</summary>
@@ -103,10 +101,10 @@ public sealed class Updater
 
     static string Body(string text) => string.Join('\n', text.Split('\n').Skip(2));
 
-    int TierChanges(string league, List<Rule> rules)
+    int TierChanges(string league, Dictionary<string, (Tier Tier, bool Shown)> placed)
     {
         var path = Path.Combine(stateFolder, "last-tiers.json");
-        var now = rules.GroupBy(r => $"{league}|{(r.Unique ? "unique " : "")}{r.BaseType}|{r.GemLevel}").ToDictionary(g => g.Key, g => g.Min(r => r.Tier));
+        var now = placed.ToDictionary(p => $"{league}|{p.Key}", p => p.Value.Tier);
         Dictionary<string, Tier>? before = null;
         try { if (File.Exists(path)) before = JsonSerializer.Deserialize<Dictionary<string, Tier>>(File.ReadAllText(path)); }
         catch (JsonException) { } // only used for a count, so a damaged file just resets it

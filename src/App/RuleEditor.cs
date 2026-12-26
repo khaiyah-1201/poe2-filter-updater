@@ -13,13 +13,12 @@ sealed class RuleEditor : Panel
     readonly ItemArt art;
     string loadedFor = "";
 
-    /// <param name="tiers">The price tier of each item, by Rule.Id, with the user's choices.</param>
-    /// <param name="price">What an item is worth, by Rule.Id, to list the valuable ones first.</param>
-    public RuleEditor(Settings settings, IconStore icons, Func<Task<(string, Dictionary<string, string>)>> load, Action<string> say, Func<IReadOnlyDictionary<string, Tier>> tiers, Func<string, double> price)
+    /// <param name="last">The latest prices, to sort items by.</param>
+    public RuleEditor(Settings settings, IconStore icons, Func<Task<(string, Dictionary<string, string>)>> load, Action<string> say, Func<UpdateResult?> last)
     {
         (this.settings, this.load) = (settings, load);
         art = new ItemArt(icons);
-        board = new RuleBoard(settings, art, tiers, price) { Dock = DockStyle.Fill };
+        board = new RuleBoard(settings, art, last) { Dock = DockStyle.Fill };
         Padding = new Padding(0, Theme.Px(4), 0, Theme.Px(8));
 
         var top = new TableLayoutPanel { Dock = DockStyle.Top, Height = Theme.Px(44), ColumnCount = 4, RowCount = 1 };
@@ -46,7 +45,7 @@ sealed class RuleEditor : Panel
         resetAll.Click += (_, _) =>
         {
             var own = settings.OwnRules.Count == 0 ? "" : $", and delete the {settings.OwnRules.Count} you added";
-            if (MessageBox.Show(FindForm(), $"Undo all your changes to the filter's rules, the price highlights and the tiers you chose for items{own}? This cannot be undone.", "Reset all rules", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) == DialogResult.OK) board.ResetAll();
+            if (MessageBox.Show(FindForm(), $"Undo all your changes to the filter's rules and the tiers you chose for items{own}? This cannot be undone.", "Reset all rules", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) == DialogResult.OK) board.ResetAll();
         };
         ShowState();
     }
@@ -86,7 +85,7 @@ sealed class RuleEditor : Panel
 
     void ShowState()
     {
-        resetAll.Enabled = settings.Rules.Count > 0 || settings.OwnRules.Count > 0 || settings.Styles.Count > 0 || settings.ItemTiers.Count > 0;
+        resetAll.Enabled = settings.Rules.Count > 0 || settings.OwnRules.Count > 0 || settings.ItemTiers.Count > 0;
         var lost = board.Rules.Count == 0 ? 0 : settings.Rules.Keys.Count(k => !k.StartsWith(FilterEditor.Own + " ") && board.Rules.All(r => r.Key != k));
         Tell(loadedFor == "" ? null
             : board.Rules.Count == 0 ? "This filter has no rules that can be edited here. Choose one made by NeverSink or FilterBlade."

@@ -51,8 +51,7 @@ sealed class MainForm : Form
             var u = new Updater(client);
             return (await u.LeveledFilter(settings), await u.KnownItems());
         }, text => { if (!busy) status.Text = text; },
-            PlacedItems,
-            id => worth.GetValueOrDefault(id));
+            () => last);
         Text = "POE2-Multitool";
         Theme.Apply(this);
         ClientSize = new Size(Theme.Px(1160), Theme.Px(740));
@@ -78,9 +77,9 @@ sealed class MainForm : Form
 
         SetTabs(Categories.Tabs(Array.Empty<PricedItem>()));
 
-        var filterPage = FilterPage(Page("", "Highlights valuable drops on top of the filter you already use.",
+        var filterPage = FilterPage(Page("", "Keeps the filter you already use, with its items sorted into tiers by their current price.",
             Row("League", "", league, 300),
-            Row("Build on filter", "Everything without a price keeps this filter's look.", baseFilter, 300),
+            Row("Build on filter", "Made with NeverSink or FilterBlade. Everything without a price stays as it is.", baseFilter, 300),
             Row("Rare strictness", rareHelp, rares, 300),
             Row("Update every", "Minutes between price checks while the app is running.", interval, 90),
             Row("Start with Windows", "Opens next to the clock when you sign in.", startup)));
@@ -310,8 +309,6 @@ sealed class MainForm : Form
         {
             last = await new Updater(client).Run(settings, new Progress<string>(t => { if (busy) status.Text = t; }));
             Log.Add(Log.Describe(last));
-            tiers = last.Rules.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.Min(r => r.Tier));
-            worth = last.Items.GroupBy(Tiering.IdOf).ToDictionary(g => g.Key, g => g.Max(i => i.Price));
             checkedAt = DateTime.Now;
             editor.PricesChanged();
             ShowRate();
@@ -320,7 +317,7 @@ sealed class MainForm : Form
             if (settings.RitualOverlay) _ = PrepareRitual();
             if (last.Changed)
                 tray.ShowBalloonTip(6000, "Filter updated",
-                    $"{last.TierChanges} items changed value tier. In game: Options > Game > Item Filter, then press reload.", ToolTipIcon.Info);
+                    $"{last.TierChanges} items changed tier. In game: Options > Game > Item Filter, then press reload.", ToolTipIcon.Info);
         }
         catch (Exception e)
         {
@@ -491,15 +488,21 @@ sealed class MainForm : Form
             if (grid.CurrentRow?.Tag is not PricedItem item) { e.Cancel = true; return; }
             // Opening is cancelled by default when the menu was empty before.
             e.Cancel = false;
-            var id = Tiering.IdOf(item);
+            var id = AutoTiers.Id(item);
             var now = settings.ItemTiers.GetValueOrDefault(id);
             menu.Items.Add(new ToolStripMenuItem(item.IsUnique ? $"Every unique {item.BaseType}" : item.Name) { Enabled = false });
             menu.Items.Add(new ToolStripSeparator());
             void Add(string text, string? choice) => menu.Items.Add(new ToolStripMenuItem(text, null, (_, _) => ChooseTier(id, choice)) { Checked = now == choice });
-            Add("Automatic, by price", null);
-            foreach (var t in Highlights.Tiers) Add($"Always {t} tier", t.ToString());
-            Add("Leave it to my filter", Tiering.ByFilter);
-            Add("Hide", Tiering.Hide);
+            // Items the filter has no price tiers for, such as uncut gems, can only be hidden.
+            if (last?.Placed.ContainsKey(id) == true)
+            {
+                Add("Automatic", null);
+                var names = AutoTiers.Names(item.IsUnique);
+                for (var t = 0; t < names.Length; t++) Add($"Always {names[t]}{(item.IsUnique ? "" : " tier")}", ((Tier)t).ToString());
+                Add("Leave it to my filter", AutoTiers.ByFilter);
+            }
+            else if (now is not null) Add("Leave it to my filter", null);
+            Add("Hide", AutoTiers.Hide);
         };
         return menu;
     }
@@ -514,19 +517,6 @@ sealed class MainForm : Form
         if (!busy) status.Text = "Your changes are saved. Press Update now to write them to the filter.";
     }
 
-    Dictionary<string, Tier> tiers = new();
-    Dictionary<string, double> worth = new();
-
-    /// <summary>Each item's price tier, with the user's choices in place of the market's.</summary>
-    Dictionary<string, Tier> PlacedItems()
-    {
-        var placed = new Dictionary<string, Tier>(tiers);
-        foreach (var (id, choice) in settings.ItemTiers)
-            if (Enum.TryParse<Tier>(choice, out var t)) placed[id] = t;
-            else placed.Remove(id);
-        return placed;
-    }
-
     void ShowTiers()
     {
         foreach (DataGridViewRow row in grid.Rows)
@@ -535,13 +525,13 @@ sealed class MainForm : Form
 
     void ShowTier(DataGridViewRow row, PricedItem item)
     {
-        var id = Tiering.IdOf(item);
+        var id = AutoTiers.Id(item);
         var chosen = settings.ItemTiers.GetValueOrDefault(id);
         var cell = row.Cells[grid.Columns["Tier"].Index];
         cell.Value = chosen switch
         {
-            null => tiers.TryGetValue(id, out var t) && t < Tier.None ? t.ToString() : "",
-            Tiering.ByFilter => "My filter", Tiering.Hide => "Hidden", _ => chosen
+            null => last!.Placed.TryGetValue(id, out var p) ? AutoTiers.Names(item.IsUnique)[(int)p.Tier] + (p.Shown ? "" : ", hidden") : "",
+            AutoTiers.ByFilter => "My filter", AutoTiers.Hide => "Hidden", _ => Enum.TryParse<Tier>(chosen, out var t) && (int)t < AutoTiers.Names(item.IsUnique).Length ? AutoTiers.Names(item.IsUnique)[(int)t] : chosen
         };
         cell.Style.ForeColor = cell.Style.SelectionForeColor = chosen is null ? Theme.Dim : Theme.Accent;
     }

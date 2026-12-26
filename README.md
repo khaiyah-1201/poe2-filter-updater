@@ -4,9 +4,8 @@ A Windows tray app for Path of Exile 2. It keeps your loot filter in step with m
 shows which Ritual rewards are worth deferring. It used to be called POE2 Filter Updater.
 
 Every hour it reads the prices of uniques, currency, runes, gems, omens and other tradeable
-items in your league, sorts them into value tiers, and writes `MarketFilter.filter` to your
-POE2 folder. Its rules sit on top of a filter you already use, so everything it has no price
-for keeps your normal styling.
+items in your league, sorts them into the tiers of the filter you already use, and writes the
+result to your POE2 folder as `MarketFilter.filter`. Everything it has no price for stays as it is.
 
 ## Use
 
@@ -26,14 +25,7 @@ The list beside the search box switches prices between Exalted and Chaos Orbs; t
 Closing the window keeps the app running next to the clock. Right-click its icon to quit.
 `POE2-Multitool.exe --once` does one update without a window.
 
-| Tier | Worth at least (Divine Orbs) |
-|------|------|
-| S | 5 |
-| A | 1 |
-| B | 0.2 |
-| C | 0.03 |
-
-Settings and the log are in `Documents\POE2-Multitool`. Tier limits can be changed in `settings.json`.
+Settings and the log are in `Documents\POE2-Multitool`.
 
 ## Rare strictness
 
@@ -64,17 +56,26 @@ Install the [.NET SDK](https://dotnet.microsoft.com/download) (7 or later) and r
 - press **Add rule** to make a rule of your own for items you choose; it goes before all others
 
 Changes are saved as you make them and written with the next update. They are kept apart from the filter,
-so they stay when prices or the filter itself change. A rule whose look or visibility you edited goes before price highlights
-for the items it lists. **Reset this rule** and **Reset all** undo your changes. It needs a filter made by NeverSink or FilterBlade.
+so they stay when prices or the filter itself change. **Reset this rule** and **Reset all** undo your changes. It needs a filter made by NeverSink or FilterBlade.
 
-To set one priced item by hand, right-click it on the **Prices** page, or under **Price Highlights** in the editor, and choose a tier or **Hide**.
-A unique is chosen by its base, because that is all the game shows before it is identified.
+## Auto adjust
 
-## Price highlights
+Every category with price tiers has an **Auto adjust** switch, on by default. It moves items to the tier of your filter that
+their current price asks for, at every update:
 
-**Price Highlights** is the first category in the editor: the labels for items worth at least the value of each tier.
-They start out looking like your filter's own tiers, so they blend in with any style. Click the palette to change one,
-or drag an item to keep it in another tier whatever it costs.
+| Tier | Worth from | Uniques |
+|---|---|---|
+| S | 1 Divine | Tier 1 |
+| A | 0.05 Divine | Tier 2 |
+| B | 0.01 Divine | Tier 3 |
+| C | 0.002 Divine | Low value |
+| D | less | Low value |
+
+The tiers keep the look, sound and visibility they have in your filter, so an item that drops to a hidden tier is hidden.
+Items without a price stay where they are. Drag an item to another tier and it stays there; right-click it and
+choose **Let its price decide** to undo that. You can also right-click an item on the **Prices** page to choose its tier or hide it.
+A unique is chosen by its base, because that is all the game shows before it is identified. The values are `AutoS` to `AutoC`
+in `settings.json`. It needs a filter made by NeverSink or FilterBlade.
 
 ## Ritual overlay
 
@@ -94,9 +95,9 @@ The game must run windowed or borderless. The first time, about 10 MB of item pi
 - **Rares have no market price here.** A rare's value comes from its mods, and filters cannot see
   the mods of unidentified items. See Rare strictness above.
 - **Unidentified uniques only show their base type.** When a valuable and a cheap unique share a
-  base, the base is shown one tier lower than the valuable one.
-- Prices with fewer than 5 listings (or units traded, for things sold in bulk) are capped at tier B.
-- Items worth less than tier C are left to the base filter.
+  base, it goes to the filter's tier for shared bases.
+- A unique with fewer than 5 listings is not moved to tier 1 or to a lower tier.
+- Crafting bases, waystones, gold and uncut gems have no tiers by name, so they follow your filter.
 
 ## Data
 

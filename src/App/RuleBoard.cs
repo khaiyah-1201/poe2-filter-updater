@@ -21,8 +21,7 @@ sealed class RuleBoard : ScrollableControl
 
     readonly Settings settings;
     readonly ItemArt art;
-    readonly Func<IReadOnlyDictionary<string, Tier>> tiers;
-    readonly Func<string, double> price;
+    readonly Func<UpdateResult?> last;
     readonly RuleDetail detail = new() { Visible = false };
     readonly ToolTip tip = new();
 
@@ -37,9 +36,9 @@ sealed class RuleBoard : ScrollableControl
 
     public event Action? Changed;
 
-    public RuleBoard(Settings settings, ItemArt art, Func<IReadOnlyDictionary<string, Tier>> tiers, Func<string, double> price)
+    public RuleBoard(Settings settings, ItemArt art, Func<UpdateResult?> last)
     {
-        (this.settings, this.art, this.tiers, this.price) = (settings, art, tiers, price);
+        (this.settings, this.art, this.last) = (settings, art, last);
         DoubleBuffered = true;
         ResizeRedraw = true;
         AutoScroll = true;
@@ -51,7 +50,7 @@ sealed class RuleBoard : ScrollableControl
         Theme.DarkScroll(this);
         Controls.Add(detail);
         art.Arrived += Invalidate;
-        detail.Edited += (r, change) => { if (IsPrice(r)) Restyle(r, change); else FilterEditor.Change(settings.Rules, r, change); Edited(); };
+        detail.Edited += (r, change) => { FilterEditor.Change(settings.Rules, r, change); Edited(); };
         detail.Renamed += (r, name) => { if (OwnOf(r) is { } own) own.Name = name; Edited(); };
         detail.Reset += r => { Forget(r); Edited(); };
         detail.SizeChanged += (_, _) => { if (detail.Visible) Arrange(); };
@@ -70,53 +69,42 @@ sealed class RuleBoard : ScrollableControl
     /// <summary>Whether the search left nothing to show.</summary>
     public bool IsEmpty => rows.Count == 0;
 
-    void Gather() => all = PriceRules().Concat(settings.OwnRules.Select(FilterEditor.Blank)).Concat(rules).ToList();
+    // The user's edits with the moves by price, and what each item is worth in Divine Orbs.
+    Dictionary<string, RuleEdit> edits = new();
+    Dictionary<string, double> worth = new();
+    HashSet<string> adjustable = new();
+
+    void Gather()
+    {
+        all = settings.OwnRules.Select(FilterEditor.Blank).Concat(rules).ToList();
+        adjustable = AutoTiers.CategoriesOf(rules);
+        var prices = last();
+        edits = prices is null ? new(settings.Rules) : AutoTiers.Edits(rules, settings, prices.Items, prices.DivinePrice, art.Addresses.Keys.ToHashSet());
+        worth = prices is null ? new() : prices.Items.GroupBy(AutoTiers.Id).ToDictionary(g => g.Key, g => g.Max(i => i.Price) / prices.DivinePrice);
+    }
 
     public void Refill() { Gather(); Arrange(); }
 
-    // ----- price highlights, drawn as rules of their own -----
+    bool IsAuto(FilterCategory c) => adjustable.Contains(c.Name) && !settings.AutoOff.Contains(c.Name);
 
-    IEnumerable<FilterRule> PriceRules()
+    void ToggleAuto(FilterCategory c)
     {
-        // The filter's own tiers as edited here, since that is what the highlights copy.
-        var look = Highlights.Match(rules.Select(r => FilterEditor.With(r, settings.Rules.GetValueOrDefault(r.Key))));
-        var placed = tiers();
-        foreach (var unique in new[] { true, false })
-            foreach (var tier in Highlights.Tiers)
-            {
-                var s = look.For(tier, unique);
-                var items = placed.Where(p => p.Value == tier && p.Key.StartsWith("unique ") == unique).Select(p => unique ? p.Key[7..] : p.Key).ToList();
-                yield return new($"price->{(unique ? "unique" : "item")} {tier}", FilterLayout.PriceHighlights, RuleState.Show, new(s.Font, s.Text, s.Border, s.Back, s.Sound, s.Effect, s.Icon),
-                    items, new Dictionary<string, int>(), new[] { $"Worth {settings.Floor(tier):0.##} Divine or more" }, false, unique, 0, 0);
-            }
+        if (!settings.AutoOff.Remove(c.Name)) settings.AutoOff.Add(c.Name);
+        Edited();
     }
-
-    static bool IsPrice(FilterRule r) => r.Key.StartsWith("price->");
-    static Tier TierOf(FilterRule r) => Enum.Parse<Tier>(r.Key[^1..]);
-    static string StyleKey(FilterRule r) => Highlights.Key(TierOf(r), r.IsUnique);
-
-    void Restyle(FilterRule r, Action<RuleEdit> change)
-    {
-        var e = new RuleEdit();
-        change(e);
-        if (e.Look is not { Font: { } font, Text: { } text, Border: { } border } l) return;
-        if (l == r.Look) settings.Styles.Remove(StyleKey(r));
-        else settings.Styles[StyleKey(r)] = new(font, text, border, l.Back, l.Sound, l.Effect, l.Icon);
-    }
-
-    bool CanMove(FilterRule from, FilterRule to) => IsPrice(from) || IsPrice(to)
-        ? IsPrice(from) && IsPrice(to) && from.Key != to.Key && from.IsUnique == to.IsUnique : FilterEditor.CanMove(from, to);
 
     CustomRule? OwnOf(FilterRule r) => settings.OwnRules.FirstOrDefault(o => o.Key == r.Key);
     static bool IsOwn(FilterRule r) => r.Key.StartsWith(FilterEditor.Own + " ");
     static FilterCategory CategoryOf(FilterRule r) => IsOwn(r) ? FilterLayout.Categories.FirstOrDefault(c => c.Name == r.Section) ?? FilterLayout.Categories[^1] : FilterLayout.Of(r);
     string NameOf(FilterRule r) => OwnOf(r) is { } own ? own.Name == "" ? "New rule" : own.Name : FilterLayout.Name(r);
-    FilterRule Now(FilterRule r) => !IsPrice(r) ? FilterEditor.With(r, settings.Rules.GetValueOrDefault(r.Key))
-        : settings.Styles.TryGetValue(StyleKey(r), out var s) && s is { IsValid: true } ? r with { Look = new(s.Font, s.Text, s.Border, s.Back, s.Sound, s.Effect, s.Icon) } : r;
-    bool IsEdited(FilterRule r) => IsPrice(r) ? settings.Styles.ContainsKey(StyleKey(r)) : settings.Rules.ContainsKey(r.Key);
-    static string Id(FilterRule r, string item) => Rule.MakeId(item, r.IsUnique, null);
+    FilterRule Now(FilterRule r) => FilterEditor.With(r, edits.GetValueOrDefault(r.Key));
+    bool IsEdited(FilterRule r) => settings.Rules.ContainsKey(r.Key);
+    static string Id(FilterRule r, string item) => AutoTiers.Id(item, r.IsUnique);
+    /// <summary>Items the user chose a tier for on the Prices page.</summary>
+    List<string> ChosenIn(FilterCategory c) => settings.ItemTiers.Count == 0 ? new()
+        : all.Where(r => AutoTiers.Of(r) is not null && CategoryOf(r) == c).SelectMany(r => Now(r).Items!.Select(i => Id(r, i))).Where(settings.ItemTiers.ContainsKey).Distinct().ToList();
     // The valuable items first, as those are the ones people look for.
-    List<string> ItemsOf(FilterRule now) => now.Items!.OrderByDescending(i => find != "" && Has(i)).ThenByDescending(i => price(Id(now, i))).ThenBy(i => i, StringComparer.Ordinal).ToList();
+    List<string> ItemsOf(FilterRule now) => now.Items!.OrderByDescending(i => find != "" && Has(i)).ThenByDescending(i => worth.GetValueOrDefault(Id(now, i))).ThenBy(i => i, StringComparer.Ordinal).ToList();
     bool Has(string text) => text.Contains(find, StringComparison.OrdinalIgnoreCase);
 
     public void Find(string text, bool onlyEdited)
@@ -130,7 +118,6 @@ sealed class RuleBoard : ScrollableControl
     {
         settings.Rules.Clear();
         settings.OwnRules.Clear();
-        settings.Styles.Clear();
         settings.ItemTiers.Clear();
         styling = "";
         Edited();
@@ -138,7 +125,6 @@ sealed class RuleBoard : ScrollableControl
 
     void Forget(FilterRule r)
     {
-        if (IsPrice(r)) { settings.Styles.Remove(StyleKey(r)); return; }
         settings.Rules.Remove(r.Key);
         settings.OwnRules.RemoveAll(o => o.Key == r.Key);
         if (styling == r.Key && IsOwn(r)) styling = "";
@@ -189,7 +175,7 @@ sealed class RuleBoard : ScrollableControl
             Add(Kind.Category, c, Theme.Px(58), c.Name);
             if (!filtering && !open.Contains(c.Name)) continue;
 
-            if (!filtering) Add(Kind.Hint, c, Theme.Px(38), c.Name == FilterLayout.PriceHighlights ? "These go by market price and before the rules below. Click a row to see its items, then drag one to keep it in another tier."
+            if (!filtering) Add(Kind.Hint, c, Theme.Px(38), IsAuto(c) ? AutoHint(c)
                 : c.Types.Length == 0 ? "Add a rule here to pick out bases you are looking for. Your rules go before all others."
                 : "Click the checkmark to show or hide. Click a row to see its items, then drag them to another tier. The palette changes its look.");
             var kinds = mine.GroupBy(r => IsOwn(r) ? "Your rules" : FilterLayout.Kind(r)).ToList();
@@ -206,11 +192,11 @@ sealed class RuleBoard : ScrollableControl
                     var now = Now(r);
                     if (openItems.Contains(r.Key) && now.Items is not null)
                     {
-                        if (Note(r, now) is { Length: > 0 } note) Add(Kind.Note, c, Theme.Px(24), note, r);
+                        if (IsOwn(r)) Add(Kind.Note, c, Theme.Px(24), OwnNote, r);
                         Add(Kind.Items, c, ((now.Items.Count + Chips().Columns) / Chips().Columns) * Theme.Px(40) + Theme.Px(10), rule: r);
                     }
                     if (styling != r.Key) continue;
-                    detail.Fill(r, now, OwnOf(r)?.Name, IsEdited(r), openItems.Contains(r.Key) ? "" : Note(r, now), IsPrice(r));
+                    detail.Fill(r, now, OwnOf(r)?.Name, IsEdited(r), IsOwn(r) && !openItems.Contains(r.Key) ? OwnNote : "");
                     Add(Kind.Look, c, detail.PreferredSize.Height + Theme.Px(8), rule: r);
                 }
             }
@@ -224,18 +210,11 @@ sealed class RuleBoard : ScrollableControl
         Invalidate();
     }
 
-    /// <summary>Says who decides for a rule's items, since price highlights come before the filter.</summary>
-    string Note(FilterRule was, FilterRule now)
-    {
-        if (now.Items is null || now.State == RuleState.Off || now.IsDecorator) return "";
-        if (IsPrice(was)) return "";
-        if (IsOwn(was)) return "Goes before every other rule and before price highlights.";
-        var e = settings.Rules.GetValueOrDefault(was.Key);
-        if (FilterEditor.Wins(now, e)) return "You edited this rule, so its items follow it and not their price.";
-        var placed = tiers();
-        var count = now.Items.Count(i => e?.Add.Contains(i) != true && placed.TryGetValue(Id(now, i), out var t) && t < Tier.None);
-        return count > 0 ? $"{count} of these items are highlighted by price instead. Change the rule's look or checkmark to make them follow it." : "";
-    }
+    const string OwnNote = "Goes before every other rule.";
+
+    string AutoHint(FilterCategory c) => c.OwnRules == OwnRule.Uniques
+        ? $"Sorted by price: T1 from {settings.AutoS} Divine, T2 from {settings.AutoA}, T3 from {settings.AutoB}, the rest low value. Drag one and it stays where you put it."
+        : $"Sorted by price: S from {settings.AutoS} Divine, A from {settings.AutoA}, B from {settings.AutoB}, C from {settings.AutoC}, the rest D. Drag one and it stays where you put it.";
 
     protected override void OnResize(EventArgs e) { base.OnResize(e); if (rules.Length > 0) Arrange(); }
     protected override void OnScroll(ScrollEventArgs e) { base.OnScroll(e); Invalidate(); }
@@ -247,6 +226,7 @@ sealed class RuleBoard : ScrollableControl
 
     static Rectangle Bar1(Rectangle p) => new(p.X, p.Y + Theme.Px(4), p.Width - Theme.Px(6), p.Height - Theme.Px(8));
     static Rectangle ResetPlace(Rectangle p) { var b = Bar1(p); return new(b.Right - Theme.Px(86), b.Y + (b.Height - Theme.Px(30)) / 2, Theme.Px(76), Theme.Px(30)); }
+    static Rectangle AutoPlace(Rectangle p) { var reset = ResetPlace(p); return new(reset.X - Theme.Px(220), reset.Y, Theme.Px(120), reset.Height); }
     Rectangle RuleBar(Rectangle p) => new(Pad, p.Y + Theme.Px(3), p.Width - Pad * 2 - Theme.Px(6), p.Height - Theme.Px(6));
     Rectangle CheckPlace(Rectangle p) { var b = RuleBar(p); var d = Theme.Px(28); return new(b.X + Theme.Px(8), b.Y + (b.Height - d) / 2, d, d); }
     Rectangle LabelPlace(Rectangle p) { var b = RuleBar(p); var w = Math.Clamp(b.Width / 4, Theme.Px(150), Theme.Px(250)); return new(b.Right - Theme.Px(62) - w, b.Y + Theme.Px(6), w, b.Height - Theme.Px(12)); }
@@ -295,7 +275,7 @@ sealed class RuleBoard : ScrollableControl
         Write(g, text, Tiny, r, Color.White, TextFormatFlags.HorizontalCenter);
     }
 
-    int ChangesIn(FilterCategory c) => all.Count(r => CategoryOf(r) == c && (IsEdited(r) || IsOwn(r))) + (c.Name == FilterLayout.PriceHighlights ? settings.ItemTiers.Count : 0);
+    int ChangesIn(FilterCategory c) => all.Count(r => CategoryOf(r) == c && (IsEdited(r) || IsOwn(r))) + ChosenIn(c).Count;
 
     void DrawCategory(Graphics g, Row r, Rectangle p)
     {
@@ -306,7 +286,13 @@ sealed class RuleBoard : ScrollableControl
         if (isOpen || changes > 0) Edge(g, isOpen ? Theme.Off : Blue, b);
         art.Draw(g, r.Category.Picture, new(b.X + Theme.Px(8), b.Y + Theme.Px(4), b.Height - Theme.Px(8), b.Height - Theme.Px(8)));
         var reset = ResetPlace(p);
-        Write(g, r.Text, Middle, new(b.X + Theme.Px(62), b.Y, reset.X - b.X - Theme.Px(170), b.Height), Color.White);
+        Write(g, r.Text, Middle, new(b.X + Theme.Px(62), b.Y, AutoPlace(p).X - b.X - Theme.Px(70), b.Height), Color.White);
+        if (adjustable.Contains(r.Category.Name))
+        {
+            var auto = AutoPlace(p);
+            DrawCheck(g, new(auto.X, auto.Y + Theme.Px(4), Theme.Px(22), Theme.Px(22)), IsAuto(r.Category));
+            Write(g, "Auto adjust", Tiny, new(auto.X + Theme.Px(27), auto.Y, auto.Width - Theme.Px(27), auto.Height), auto.Contains(mouse) ? Color.White : Theme.Text);
+        }
         if (changes == 0) return;
         Write(g, changes == 1 ? "1 change" : $"{changes} changes", Tiny, new(reset.X - Theme.Px(100), b.Y, Theme.Px(90), b.Height), Blue, TextFormatFlags.Right);
         Button(g, "RESET", reset);
@@ -342,9 +328,7 @@ sealed class RuleBoard : ScrollableControl
         if (on) Edge(g, Theme.Accent, b);
 
         var check = CheckPlace(p);
-        // Price highlights are always on, so they have nothing to tick.
-        if (IsPrice(was)) check.Width = -Theme.Px(2);
-        else DrawCheck(g, check, shown);
+        DrawCheck(g, check, shown);
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
         var label = LabelPlace(p);
@@ -382,7 +366,7 @@ sealed class RuleBoard : ScrollableControl
     {
         Fill(g, on ? Tick : Key, check);
         Edge(g, Color.FromArgb(70, 110, 170), check);
-        var inner = Rectangle.Inflate(check, -Theme.Px(7), -Theme.Px(7));
+        var inner = Rectangle.Inflate(check, -check.Width / 4, -check.Width / 4);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using var pen = new Pen(Color.White, Math.Max(1.5f, Theme.Px(2) * 0.8f));
         g.DrawRectangle(pen, inner);
@@ -398,7 +382,7 @@ sealed class RuleBoard : ScrollableControl
             var p = ChipPlace(r, i);
             if (p.Bottom < 0 || p.Y > ClientSize.Height) continue;
             if (i == items.Count) { Button(g, "+ Add item", p); continue; }
-            var added = settings.Rules.GetValueOrDefault(r.Rule!.Key)?.Add.Contains(items[i]) == true || IsPrice(now) && settings.ItemTiers.ContainsKey(Id(now, items[i]));
+            var added = settings.Rules.GetValueOrDefault(r.Rule!.Key)?.Add.Contains(items[i]) == true || settings.ItemTiers.ContainsKey(Id(now, items[i]));
             Fill(g, p.Contains(mouse) ? Theme.Line : Theme.Surface, p);
             if (added || find != "" && Has(items[i])) Edge(g, added ? Blue : Theme.Accent, p);
             art.Draw(g, items[i], new(p.X + Theme.Px(3), p.Y + Theme.Px(3), Theme.Px(28), Theme.Px(28)));
@@ -446,9 +430,10 @@ sealed class RuleBoard : ScrollableControl
         Cursor = clickable ? Cursors.Hand : Cursors.Default;
         var says = row?.Kind switch
         {
-            Kind.Rule when !IsPrice(row.Rule!) && CheckPlace(Place(row)).Contains(mouse) => Now(row.Rule!).State == RuleState.Show ? "Shown. Click to hide." : "Click to show",
+            Kind.Rule when CheckPlace(Place(row)).Contains(mouse) => Now(row.Rule!).State == RuleState.Show ? "Shown. Click to hide." : "Click to show",
             Kind.Rule when BrushPlace(Place(row)).Contains(mouse) || LabelPlace(Place(row)).Contains(mouse) => "Change the look, sound and limits",
-            Kind.Items when ItemAt(row, mouse, out _) is { } item => $"{item}\nDrag to another tier, or right-click",
+            Kind.Category when adjustable.Contains(row.Category.Name) && AutoPlace(Place(row)).Contains(mouse) => "Keep items in the tier their current price asks for",
+            Kind.Items when ItemAt(row, mouse, out _) is { } item => $"{item}{Worth(row.Rule!, item)}\nDrag to another tier, or right-click",
             _ => ""
         };
         if (says != tipText) tip.SetToolTip(this, tipText = says);
@@ -474,13 +459,20 @@ sealed class RuleBoard : ScrollableControl
         switch (r.Kind)
         {
             case Kind.Category when ResetPlace(p).Contains(e.Location) && ChangesIn(r.Category) > 0: ResetCategory(r.Category); break;
+            case Kind.Category when adjustable.Contains(r.Category.Name) && AutoPlace(p).Contains(e.Location): ToggleAuto(r.Category); break;
             case Kind.Category when find == "" && !editedOnly: Toggle(open, r.Category.Name); break;
             case Kind.Heading when Folds(r): Toggle(openHeadings, $"{r.Category.Name}|{r.Text}"); break;
             case Kind.Add when AddPlace(p).Contains(e.Location): AddRule(r.Category); break;
-            case Kind.Rule when !IsPrice(r.Rule!) && CheckPlace(p).Contains(e.Location): Check(r.Rule!); break;
+            case Kind.Rule when CheckPlace(p).Contains(e.Location): Check(r.Rule!); break;
             case Kind.Rule when Now(r.Rule!).Items is null || e.X >= BrushPlace(p).X: Style(r.Rule!); break;
             case Kind.Rule: Toggle(openItems, r.Rule!.Key); break;
         }
+    }
+
+    string Worth(FilterRule r, string item)
+    {
+        var id = Id(r, item);
+        return (worth.TryGetValue(id, out var w) && w > 0 ? $"\n{w:0.####} Divine" : "") + (settings.ItemTiers.GetValueOrDefault(id) == AutoTiers.Hide ? "\nYou chose to hide this item" : "");
     }
 
     void Toggle(HashSet<string> set, string key)
@@ -509,11 +501,11 @@ sealed class RuleBoard : ScrollableControl
     {
         var mine = all.Where(r => CategoryOf(r) == c && (IsEdited(r) || IsOwn(r))).ToList();
         var own = mine.Count(IsOwn);
-        var price = c.Name == FilterLayout.PriceHighlights;
-        var text = $"Undo your changes in {c.Name}{(price && settings.ItemTiers.Count > 0 ? ", and the tiers you chose for items" : "")}{(own == 0 ? "" : $", and delete the {own} rule{(own == 1 ? "" : "s")} you added there")}? This cannot be undone.";
+        var chosen = ChosenIn(c);
+        var text = $"Undo your changes in {c.Name}{(chosen.Count > 0 ? ", and the tiers you chose for items" : "")}{(own == 0 ? "" : $", and delete the {own} rule{(own == 1 ? "" : "s")} you added there")}? This cannot be undone.";
         if (MessageBox.Show(FindForm(), text, "Reset", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return;
         foreach (var r in mine) Forget(r);
-        if (price) settings.ItemTiers.Clear();
+        foreach (var id in chosen) settings.ItemTiers.Remove(id);
         Edited();
     }
 
@@ -539,8 +531,8 @@ sealed class RuleBoard : ScrollableControl
 
     void AddItem(FilterRule r, string item)
     {
-        if (IsPrice(r)) settings.ItemTiers[Id(r, item)] = TierOf(r).ToString();
-        else FilterEditor.AddItem(settings.Rules, all, r, item);
+        if (!IsOwn(r)) settings.ItemTiers.Remove(Id(r, item));
+        FilterEditor.AddItem(settings.Rules, all, r, item, IsAuto(CategoryOf(r)));
         Edited();
     }
 
@@ -549,33 +541,45 @@ sealed class RuleBoard : ScrollableControl
         var menu = new ContextMenuStrip { Renderer = Theme.Menu, ForeColor = Theme.Text, ShowImageMargin = false };
         menu.Items.Add(new ToolStripMenuItem(item) { Enabled = false });
         menu.Items.Add(new ToolStripSeparator());
-        foreach (var to in all.Where(t => CanMove(from, t) && FilterLayout.Shown(t)))
+        foreach (var to in all.Where(t => FilterEditor.CanMove(from, t) && FilterLayout.Shown(t)))
         {
-            var state = Now(to).State;
+            // A tier without items is off, but shows them once it has some.
+            var state = Now(to) is { Items.Count: 0 } ? settings.Rules.GetValueOrDefault(to.Key)?.State ?? to.State : Now(to).State;
             menu.Items.Add((IsOwn(to) && !IsOwn(from) ? "Also in " : "Move to ") + NameOf(to) + (state == RuleState.Show || IsOwn(to) ? "" : " (hidden)"), null, (_, _) => MoveItem(from, to, item));
         }
-        if (IsPrice(from))
-        {
-            void Choose(string text, string? choice) => menu.Items.Add(text, null, (_, _) =>
-            {
-                if (choice is null) settings.ItemTiers.Remove(Id(from, item));
-                else settings.ItemTiers[Id(from, item)] = choice;
-                Edited();
-            });
-            if (settings.ItemTiers.ContainsKey(Id(from, item))) Choose("Back to its price tier", null);
-            Choose("Leave it to my filter", Tiering.ByFilter);
-            Choose("Hide", Tiering.Hide);
-        }
-        else menu.Items.Add("Remove", null, (_, _) => { FilterEditor.RemoveItem(settings.Rules, from, item); Edited(); });
+        if (!IsOwn(from) && IsAuto(CategoryOf(from)) && AutoTiers.Of(from) is not null && ByHand(from, item))
+            menu.Items.Add("Let its price decide", null, (_, _) => { LetPriceDecide(from, item); Edited(); });
+        menu.Items.Add("Remove", null, (_, _) => { RemoveItem(from, item); Edited(); });
         menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
         return menu;
     }
 
+    /// <summary>The tiers beside a rule, and itself.</summary>
+    IEnumerable<FilterRule> Set(FilterRule r) => FilterEditor.Siblings(all, r).Append(r);
+
+    bool ByHand(FilterRule r, string item) => settings.ItemTiers.ContainsKey(Id(r, item))
+        || Set(r).Any(x => settings.Rules.TryGetValue(x.Key, out var e) && (e.Add.Contains(item) || e.Remove.Contains(item)));
+
+    void LetPriceDecide(FilterRule r, string item)
+    {
+        settings.ItemTiers.Remove(Id(r, item));
+        foreach (var x in Set(r)) FilterEditor.Change(settings.Rules, x, e => { e.Add.Remove(item); e.Remove.Remove(item); });
+    }
+
+    void RemoveItem(FilterRule from, string item)
+    {
+        if (IsOwn(from) || !IsAuto(CategoryOf(from))) { FilterEditor.RemoveItem(settings.Rules, from, item); return; }
+        settings.ItemTiers.Remove(Id(from, item));
+        // The filter may have it in another tier than its price does, where it would turn up again.
+        foreach (var x in Set(from).Where(x => x.Key == from.Key || AutoTiers.Of(x) is not null && FilterEditor.With(x, settings.Rules.GetValueOrDefault(x.Key)).Items!.Contains(item)))
+            FilterEditor.RemoveItem(settings.Rules, x, item, always: true);
+    }
+
     void MoveItem(FilterRule from, FilterRule to, string item)
     {
-        if (!CanMove(from, to)) return;
-        if (IsPrice(from)) settings.ItemTiers[Id(from, item)] = TierOf(to).ToString();
-        else FilterEditor.MoveItem(settings.Rules, all, from, to, item);
+        if (!FilterEditor.CanMove(from, to)) return;
+        if (!IsOwn(to)) settings.ItemTiers.Remove(Id(from, item));
+        FilterEditor.MoveItem(settings.Rules, all, from, to, item, !IsOwn(to) && IsAuto(CategoryOf(to)));
         Edited();
     }
 
@@ -591,7 +595,7 @@ sealed class RuleBoard : ScrollableControl
         var step = at.Y < Theme.Px(40) ? -Theme.Px(14) : at.Y > ClientSize.Height - Theme.Px(40) ? Theme.Px(14) : 0;
         if (step != 0) { AutoScrollPosition = new(0, Math.Max(0, -AutoScrollPosition.Y + step)); Invalidate(); }
         var to = RowAt(at)?.Rule;
-        var ok = In(e) is { } d && to is not null && CanMove(d.From, to);
+        var ok = In(e) is { } d && to is not null && FilterEditor.CanMove(d.From, to);
         e.Effect = ok ? DragDropEffects.Move : DragDropEffects.None;
         if (target?.Key != (ok ? to!.Key : null)) { target = ok ? to : null; Invalidate(); }
     }

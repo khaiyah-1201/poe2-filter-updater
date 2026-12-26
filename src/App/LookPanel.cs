@@ -14,21 +14,12 @@ sealed class LookPanel : TableLayoutPanel
     readonly DarkCombo sound = Pick("Sound", 110), beam = Pick("Beam", 110), shape = Pick("Map icon", 130), iconColour = Pick("Map icon colour", 90), iconSize = Pick("Map icon size", 90);
     readonly DarkNumber volume = new() { Maximum = LabelStyle.MaxVolume, Increment = 25, AccessibleName = "Volume" };
     readonly Toggle dropOnly = new() { Text = "Only while it drops", Anchor = AnchorStyles.Left };
-    bool optional = true;
     bool filling;
     // A size the rule does not set stays unset until the user picks one.
     bool ownFont;
 
     /// <summary>Raised when the user changes something, not when Value is set.</summary>
     public event Action? Changed;
-
-    /// <summary>Whether text, border and size can be left to other rules.</summary>
-    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public bool Optional
-    {
-        get => optional;
-        set => ownText.Visible = ownBorder.Visible = optional = value;
-    }
 
     public LookPanel()
     {
@@ -78,8 +69,8 @@ sealed class LookPanel : TableLayoutPanel
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public RuleLook Value
     {
-        get => new(ownFont || !optional ? (int)font.Value : null,
-            !optional || ownText.Checked ? (string)text.Tag! : null, !optional || ownBorder.Checked ? (string)border.Tag! : null, ownBack.Checked ? (string)back.Tag! : null,
+        get => new(ownFont ? (int)font.Value : null,
+            ownText.Checked ? (string)text.Tag! : null, ownBorder.Checked ? (string)border.Tag! : null, ownBack.Checked ? (string)back.Tag! : null,
             sound.SelectedIndex > 0 ? $"{sound.Text.Split(' ')[1]} {volume.Value:0}" : null,
             beam.SelectedIndex > 0 ? beam.Text + (dropOnly.Checked ? " Temp" : "") : null,
             shape.SelectedIndex > 0 ? $"{iconSize.SelectedIndex} {iconColour.Text} {shape.Text}" : null);
@@ -125,8 +116,8 @@ sealed class LookPanel : TableLayoutPanel
 
     void ShowState()
     {
-        text.Enabled = !optional || ownText.Checked;
-        border.Enabled = !optional || ownBorder.Checked;
+        text.Enabled = ownText.Checked;
+        border.Enabled = ownBorder.Checked;
         back.Enabled = ownBack.Checked;
         volume.Enabled = sound.SelectedIndex > 0;
         dropOnly.Enabled = beam.SelectedIndex > 0;

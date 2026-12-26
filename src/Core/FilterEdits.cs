@@ -113,8 +113,11 @@ public static class FilterEditor
                     unique |= line is "Rarity Unique" or "Rarity == Unique";
                 }
             }
+            // A tier without items is switched off and has no list. It is ready for use once it gets some.
+            var empty = h.Groups[1].Value == "#" && items is null && (h.Groups[4].Value is "s" or "a" or "b" or "c" or "d" or "e") && !conditions.Any(c => c.StartsWith("BaseType"));
+            if (empty) items = new();
             rules.Add(new($"{h.Groups[3].Value} {h.Groups[4].Value}", part == "" ? section : $"{section}: {part}",
-                h.Groups[1].Value == "#" ? RuleState.Off : h.Groups[2].Value == "Hide" ? RuleState.Hide : RuleState.Show,
+                h.Groups[1].Value == "#" && !empty ? RuleState.Off : h.Groups[2].Value == "Hide" ? RuleState.Hide : RuleState.Show,
                 new(look.TryGetValue("SetFontSize", out var f) && int.TryParse(f, out var size) ? size : null,
                     look.GetValueOrDefault("SetTextColor"), look.GetValueOrDefault("SetBorderColor"), look.GetValueOrDefault("SetBackgroundColor"),
                     look.GetValueOrDefault("PlayAlertSound"), look.GetValueOrDefault("PlayEffect"), look.GetValueOrDefault("MinimapIcon")),
@@ -187,6 +190,7 @@ public static class FilterEditor
             else if (Number.Match(line) is { Success: true } n && now.Numbers.TryGetValue(n.Groups[1].Value, out var v)) body.Add($"\t{n.Groups[1].Value} {v}");
             else body.Add("\t" + line);
         }
+        if (!listed && now.Items is { Count: > 0 }) body.Add($"\t{ItemList} {string.Join(" ", now.Items.Select(n => $"\"{n}\""))}");
         if (newLook) body.AddRange(Looks(now.Look));
         if (was.IsDecorator) body.Add("\tContinue");
         return now.State == RuleState.Off ? body.Select(l => "#" + l) : body;
@@ -266,48 +270,30 @@ public static class FilterEditor
             : Kind(to) == Own && FilterLayout.Of(from).Name == to.Section && from.IsUnique == to.IsUnique);
 
     /// <summary>Moves an item. It stays in the filter's own tier when it goes to a rule the user added, since that one is asked first.</summary>
-    public static void MoveItem(IDictionary<string, RuleEdit> edits, IReadOnlyList<FilterRule> rules, FilterRule from, FilterRule to, string item)
+    public static void MoveItem(IDictionary<string, RuleEdit> edits, IReadOnlyList<FilterRule> rules, FilterRule from, FilterRule to, string item, bool always = false)
     {
         if (!CanMove(from, to)) return;
         if (Kind(from) == Kind(to)) RemoveItem(edits, from, item);
-        AddItem(edits, rules, to, item);
+        AddItem(edits, rules, to, item, always);
     }
 
-    public static void RemoveItem(IDictionary<string, RuleEdit> edits, FilterRule rule, string item) => Change(edits, rule, e =>
+    /// <param name="always">Keep the choice even where the filter agrees, so that prices do not undo it.</param>
+    public static void RemoveItem(IDictionary<string, RuleEdit> edits, FilterRule rule, string item, bool always = false) => Change(edits, rule, e =>
     {
         e.Add.Remove(item);
-        if (rule.Items!.Contains(item) && !e.Remove.Contains(item)) e.Remove.Add(item);
+        if ((always || rule.Items!.Contains(item)) && !e.Remove.Contains(item)) e.Remove.Add(item);
     });
 
     /// <summary>Puts an item in a rule and takes it out of the other tiers that match it under the same conditions, since the first match wins.</summary>
-    public static void AddItem(IDictionary<string, RuleEdit> edits, IReadOnlyList<FilterRule> rules, FilterRule rule, string item)
+    /// <param name="always">Keep the choice even where the filter agrees, so that prices do not undo it.</param>
+    public static void AddItem(IDictionary<string, RuleEdit> edits, IReadOnlyList<FilterRule> rules, FilterRule rule, string item, bool always = false)
     {
         foreach (var other in Siblings(rules, rule).Where(o => !o.Key.EndsWith(" " + FilterRule.LeftOver)).Where(o => o.Conditions.SequenceEqual(rule.Conditions) && o.Numbers.OrderBy(n => n.Key).SequenceEqual(rule.Numbers.OrderBy(n => n.Key))))
             if (With(other, edits.TryGetValue(other.Key, out var e) ? e : null).Items!.Contains(item)) RemoveItem(edits, other, item);
         Change(edits, rule, e =>
         {
             e.Remove.Remove(item);
-            if (!rule.Items!.Contains(item) && !e.Add.Contains(item)) e.Add.Add(item);
+            if ((always || !rule.Items!.Contains(item)) && !e.Add.Contains(item)) e.Add.Add(item);
         });
-    }
-
-    /// <summary>Whether the user's changes to a rule go before market highlights for all its items.</summary>
-    public static bool Wins(FilterRule now, RuleEdit? e) => now.State != RuleState.Off && !now.IsDecorator && e is not null && (e.State is not null || e.Look is not null);
-
-    /// <summary>
-    /// Items the user placed by hand, and those in rules they restyled, showed or hid, as "unique" and base name.
-    /// Market highlights leave them alone, or they would cover up the change.
-    /// </summary>
-    public static HashSet<(bool Unique, string BaseType)> Claimed(string filter, IReadOnlyDictionary<string, RuleEdit> edits)
-    {
-        var claimed = new HashSet<(bool, string)>();
-        if (edits.Count == 0) return claimed;
-        foreach (var r in Read(filter))
-        {
-            if (!edits.TryGetValue(r.Key, out var e) || e is null || r.IsDecorator) continue;
-            var now = With(r, e);
-            foreach (var item in Wins(now, e) ? now.Items ?? Array.Empty<string>() : e.Add) claimed.Add((r.IsUnique, item));
-        }
-        return claimed;
     }
 }
