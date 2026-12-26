@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace Poe2FilterUpdater;
+namespace Poe2Multitool;
 
 /// <summary>What a filter can match on, and how good it is.</summary>
 public sealed record Rule(Tier Tier, string BaseType, bool Unique, int? GemLevel, double Price, bool Stacks, string Note);

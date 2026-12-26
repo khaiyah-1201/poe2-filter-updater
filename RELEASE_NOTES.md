@@ -1,10 +1,12 @@
-**Download:** `POE2-Filter-Updater-win-x64.zip` below. Unzip it and run `Poe2FilterUpdater.exe`. Windows 64-bit, nothing else to install.
+**POE2 Filter Updater is now POE2-Multitool.**
+
+**Download:** `POE2-Multitool-win-x64.zip` below. Unzip it and run `POE2-Multitool.exe`. Windows 64-bit, nothing else to install.
 
 **What's new**
-- **Highlight style:** market highlights now match the filter you build on, or choose Dark or Bright.
-- **Edit styles...** changes the colours, text size, sound, beam and map icon of each value tier, with a live preview.
+- **Ritual overlay:** tick **Show what to defer**, open the Ritual window with its key, and prices appear on the omens and uniques, with the ones worth deferring framed. It reads the screen only when you press the key, or when you click reroll if you turn that on.
+- **Prices from poe.ninja**, covering more items than before.
 
-**Updating from an older version:** right-click the app's icon next to the clock, choose Quit, then run the new one. Your settings are kept.
+**Updating from POE2 Filter Updater:** right-click its icon next to the clock, choose Quit, then run the new one. Your settings and **Start with Windows** carry over.
 
 The app is not signed, so Windows may warn that the publisher is unknown.
 

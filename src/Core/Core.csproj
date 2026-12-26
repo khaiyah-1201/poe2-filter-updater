@@ -3,7 +3,7 @@
     <TargetFramework>net7.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <RootNamespace>Poe2FilterUpdater</RootNamespace>
+    <RootNamespace>Poe2Multitool</RootNamespace>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
   </PropertyGroup>
   <ItemGroup><EmbeddedResource Include="rare-rules.txt" LogicalName="rare-rules.txt" /></ItemGroup>

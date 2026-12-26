@@ -1,4 +1,4 @@
-namespace Poe2FilterUpdater;
+namespace Poe2Multitool;
 
 public sealed record FilterFile(string Path, string Label)
 {
@@ -51,5 +51,5 @@ public static class GameFolder
     }
 
     public static bool IsOurs(string path) =>
-        File.Exists(path) && File.ReadLines(path).FirstOrDefault() == FilterWriter.Marker;
+        File.Exists(path) && File.ReadLines(path).FirstOrDefault() is FilterWriter.Marker or FilterWriter.OldMarker;
 }

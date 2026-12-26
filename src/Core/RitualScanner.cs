@@ -1,4 +1,4 @@
-namespace Poe2FilterUpdater;
+namespace Poe2Multitool;
 
 /// <summary>A picture as 0xAARRGGBB values, so reading one needs no graphics library here.</summary>
 public sealed record Pixels(int Width, int Height, int[] Argb);

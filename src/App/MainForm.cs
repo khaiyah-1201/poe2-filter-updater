@@ -1,12 +1,12 @@
 using System.Diagnostics;
 using Microsoft.Win32;
 
-namespace Poe2FilterUpdater;
+namespace Poe2Multitool;
 
 sealed class MainForm : Form
 {
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    const string AppName = "Poe2FilterUpdater";
+    public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    public const string AppName = "POE2-Multitool";
     const string AutoLeague = "Current league (automatic)";
     const string RaresFromFilter = "Same as my filter";
 
@@ -39,7 +39,7 @@ sealed class MainForm : Form
         RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
         AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, BackgroundColor = SystemColors.Window
     };
-    readonly NotifyIcon tray = new() { Icon = SystemIcons.Application, Text = "POE2 Filter Updater", Visible = true };
+    readonly NotifyIcon tray = new() { Icon = SystemIcons.Application, Text = "POE2-Multitool", Visible = true };
     readonly System.Windows.Forms.Timer timer = new();
 
     readonly bool startHidden;
@@ -50,7 +50,7 @@ sealed class MainForm : Form
     public MainForm(bool startHidden)
     {
         this.startHidden = startHidden;
-        Text = "POE2 Filter Updater";
+        Text = "POE2-Multitool";
         ClientSize = new Size(900, 690);
         MinimumSize = new Size(700, 420);
         StartPosition = FormStartPosition.CenterScreen;

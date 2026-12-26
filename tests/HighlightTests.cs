@@ -1,4 +1,4 @@
-using Poe2FilterUpdater;
+using Poe2Multitool;
 using Xunit;
 
 public class HighlightTests

@@ -1,6 +1,7 @@
-# POE2 Filter Updater
+# POE2-Multitool
 
-A Windows tray app that keeps a Path of Exile 2 loot filter in step with market prices.
+A Windows tray app for Path of Exile 2. It keeps your loot filter in step with market prices, and
+shows which Ritual rewards are worth deferring. It used to be called POE2 Filter Updater.
 
 Every hour it reads the prices of uniques, currency, runes, gems, omens and other tradeable
 items in your league, sorts them into value tiers, and writes `MarketFilter.filter` to your
@@ -9,9 +10,9 @@ for keeps your normal styling.
 
 ## Use
 
-1. Download `POE2-Filter-Updater-win-x64.zip` from the
-   [latest release](https://github.com/khaiyah-1201/poe2-filter-updater/releases/latest), unzip it and
-   run `Poe2FilterUpdater.exe`. Nothing else needs installing. The app is not signed, so Windows may
+1. Download `POE2-Multitool-win-x64.zip` from the
+   [latest release](https://github.com/khaiyah-1201/POE2-Multitool/releases/latest), unzip it and
+   run `POE2-Multitool.exe`. Nothing else needs installing. The app is not signed, so Windows may
    warn that the publisher is unknown.
 2. Choose your league and the filter to build on, then press **Update now**.
 3. In game, open Options > Game > Item Filter and select **MarketFilter**.
@@ -21,7 +22,7 @@ for keeps your normal styling.
 The price list has a tab for each kind of item, and the search box looks in the open tab.
 **Show prices in** switches the list between Exalted and Chaos Orbs; the filter itself is not affected.
 Closing the window keeps the app running next to the clock. Right-click its icon to quit.
-`Poe2FilterUpdater.exe --once` does one update without a window.
+`POE2-Multitool.exe --once` does one update without a window.
 
 | Tier | Worth at least (Divine Orbs) |
 |------|------|
@@ -30,7 +31,7 @@ Closing the window keeps the app running next to the clock. Right-click its icon
 | B | 0.2 |
 | C | 0.03 |
 
-Settings and the log are in `Documents\Poe2FilterUpdater`. Tier limits can be changed in `settings.json`.
+Settings and the log are in `Documents\POE2-Multitool`. Tier limits can be changed in `settings.json`.
 
 ## Rare strictness
 
@@ -66,7 +67,7 @@ Turn on **Show what to defer** and open the Ritual window with its in-game key (
 Uniques, omens and other Ritual items get a price, and those worth deferring a green frame. You choose from
 what value. Press the rescan key (F9) after a reroll, or if you opened the window with the mouse.
 With **Rescan when I click reroll** on, your click on the reroll button scans the new items by itself. If it reads them before they have all appeared, raise **Wait after reroll**.
-When it cannot name an item, it keeps that part of the picture as `ritual-unread.png` in `Documents\Poe2FilterUpdater`. Nothing is uploaded.
+When it cannot name an item, it keeps that part of the picture as `ritual-unread.png` in `Documents\POE2-Multitool`. Nothing is uploaded.
 
 The app finds the window by its grid, at any resolution, and compares the item pictures with the game's own.
 It takes one picture of the game window per key press or reroll click, keeps it only in memory, and never sends anything to
@@ -79,13 +80,13 @@ The game must run windowed or borderless. The first time, about 10 MB of item pi
   the mods of unidentified items. See Rare strictness above.
 - **Unidentified uniques only show their base type.** When a valuable and a cheap unique share a
   base, the base is shown one tier lower than the valuable one.
-- Prices with fewer than 5 listings are capped at tier B.
+- Prices with fewer than 5 listings (or units traded, for things sold in bulk) are capped at tier B.
 - Items worth less than tier C are left to the base filter.
 
 ## Data
 
-Prices come from the public [poe2scout](https://poe2scout.com) API and item names from
-[RePoE](https://repoe-fork.github.io/poe2/). The app does not use the trade site's internal API,
+Prices come from the economy API of [poe.ninja](https://poe.ninja/poe2/economy), which updates them about
+once an hour. Item names and omen pictures come from [RePoE](https://repoe-fork.github.io/poe2/). The app does not use the trade site's internal API,
 which GGG does not allow, and never touches the game itself.
 
 Rare rules are based on [NeverSink's filter](https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2)

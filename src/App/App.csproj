@@ -5,8 +5,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>Poe2FilterUpdater</AssemblyName>
-    <RootNamespace>Poe2FilterUpdater</RootNamespace>
+    <AssemblyName>POE2-Multitool</AssemblyName>
+    <RootNamespace>Poe2Multitool</RootNamespace>
     <RollForward>Major</RollForward>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
   </PropertyGroup>

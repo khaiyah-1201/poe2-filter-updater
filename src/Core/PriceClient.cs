@@ -4,7 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text.Json;
 
-namespace Poe2FilterUpdater;
+namespace Poe2Multitool;
 
 /// <summary>Reads prices from the economy endpoints poe.ninja offers to other programs (https://poe.ninja/docs/api).</summary>
 public sealed class PriceClient

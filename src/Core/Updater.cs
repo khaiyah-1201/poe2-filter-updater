@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Poe2FilterUpdater;
+namespace Poe2Multitool;
 
 public sealed record UpdateResult(string League, double DivinePrice, List<PricedItem> Items, List<Rule> Rules,
     string OutputPath, bool Changed, int TierChanges, List<string> Skipped)

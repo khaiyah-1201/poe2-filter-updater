@@ -2,7 +2,7 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Poe2FilterUpdater;
+namespace Poe2Multitool;
 
 /// <summary>What the overlay needs to turn an item into a price.</summary>
 sealed record RitualPrices(double Divine, string Unit, double Rate, double Defer, int MinListings)

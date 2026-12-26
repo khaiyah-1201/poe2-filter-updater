@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace Poe2FilterUpdater;
+namespace Poe2Multitool;
 
 /// <summary>Keeps the item pictures the Ritual overlay compares with, downloading each one once.</summary>
 public sealed class IconStore

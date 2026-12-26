@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Poe2FilterUpdater;
+namespace Poe2Multitool;
 
 public sealed class Settings
 {
@@ -42,8 +42,23 @@ public sealed class Settings
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    public static string Folder => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Poe2FilterUpdater");
+    static string Documents => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+
+    static readonly string Now = Path.Combine(Documents, "POE2-Multitool"), Before = Path.Combine(Documents, "Poe2FilterUpdater");
+
+    /// <summary>The app used to be called POE2 Filter Updater. Its folder is used until it has been renamed.</summary>
+    public static string Folder => Directory.Exists(Now) || !Directory.Exists(Before) ? Now : Before;
+
+    /// <summary>Renames the old folder. Only call this when no other copy of the app is running.</summary>
+    public static void MoveOldFolder() => Move(Before, Now);
+
+    public static void Move(string from, string to)
+    {
+        if (Directory.Exists(to) || !Directory.Exists(from)) return;
+        try { Directory.Move(from, to); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // stays where it is and keeps working
+    }
+
     static string FilePath => Path.Combine(Folder, "settings.json");
 
     public static Settings Load()
@@ -55,7 +70,7 @@ public sealed class Settings
             s.RitualRerollWait = Math.Clamp(s.RitualRerollWait, 0.3, 5);
             s.RitualDelay = Math.Clamp(s.RitualDelay, 0, 3000);
             s.IntervalMinutes = Math.Clamp(s.IntervalMinutes, 30, 1440);
-            if (s.RareStrictness is { } r && (r < 0 || r >= Poe2FilterUpdater.RareStrictness.Levels.Length)) s.RareStrictness = null;
+            if (s.RareStrictness is { } r && (r < 0 || r >= Poe2Multitool.RareStrictness.Levels.Length)) s.RareStrictness = null;
             return s;
         }
         // First run: build on the filter the game is using.

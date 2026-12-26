@@ -1,7 +1,7 @@
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-namespace Poe2FilterUpdater;
+namespace Poe2Multitool;
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum HighlightStyle { MatchFilter, Dark, Bright }

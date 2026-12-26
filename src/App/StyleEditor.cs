@@ -1,6 +1,6 @@
 using System.Drawing.Drawing2D;
 
-namespace Poe2FilterUpdater;
+namespace Poe2Multitool;
 
 /// <summary>Edits how each value tier looks and sounds, drawing the labels as they change.</summary>
 sealed class StyleEditor : Form

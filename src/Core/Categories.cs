@@ -1,4 +1,4 @@
-namespace Poe2FilterUpdater;
+namespace Poe2Multitool;
 
 /// <summary>Names the price service's categories and groups them into tabs.</summary>
 public static class Categories

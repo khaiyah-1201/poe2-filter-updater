@@ -1,6 +1,6 @@
 using System.Net;
 using System.Text;
-using Poe2FilterUpdater;
+using Poe2Multitool;
 using Xunit;
 
 public class RitualTests

@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace Poe2FilterUpdater;
+namespace Poe2Multitool;
 
 /// <summary>
 /// Applies one of NeverSink's strictness levels to the rare gear rules of a NeverSink-based filter.

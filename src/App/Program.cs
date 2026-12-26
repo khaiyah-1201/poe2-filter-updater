@@ -1,4 +1,6 @@
-namespace Poe2FilterUpdater;
+using Microsoft.Win32;
+
+namespace Poe2Multitool;
 
 static class Program
 {
@@ -17,15 +19,28 @@ static class Program
             catch (Exception e) { Log.Add("FAILED: " + e.Message); return 1; }
         }
 
-        using var single = new Mutex(true, "Poe2FilterUpdater", out var first);
-        if (!first)
+        using var single = new Mutex(true, "POE2-Multitool", out var first);
+        // Versions from before the rename use this name, and both would write the same filter.
+        using var older = new Mutex(true, "Poe2FilterUpdater", out var firstOlder);
+        if (!first || !firstOlder)
         {
-            MessageBox.Show("POE2 Filter Updater is already running. Look for its icon next to the clock.", "POE2 Filter Updater");
+            MessageBox.Show("POE2-Multitool is already running. Look for its icon next to the clock.", "POE2-Multitool");
             return 0;
         }
+        Settings.MoveOldFolder();
+        MoveStartup();
         ApplicationConfiguration.Initialize();
         Application.Run(new MainForm(args.Contains("--tray")));
         return 0;
+    }
+
+    // Start with Windows, set by a version from before the rename.
+    static void MoveStartup()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(MainForm.RunKey, writable: true);
+        if (key?.GetValue("Poe2FilterUpdater") is null) return;
+        key.SetValue(MainForm.AppName, $"\"{Application.ExecutablePath}\" --tray");
+        key.DeleteValue("Poe2FilterUpdater");
     }
 }
 

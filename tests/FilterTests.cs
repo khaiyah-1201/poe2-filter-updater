@@ -1,5 +1,5 @@
 using System.Net;
-using Poe2FilterUpdater;
+using Poe2Multitool;
 using Xunit;
 
 public class FilterTests
@@ -159,5 +159,33 @@ public class FilterTests
         File.WriteAllText(path, "my own filter");
         await Assert.ThrowsAsync<InvalidOperationException>(() => updater.Run(S));
         Assert.Equal("my own filter", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public async Task FiltersFromBeforeTheRenameAreStillOurs()
+    {
+        var (updater, _, dir) = Setup();
+        var path = Path.Combine(dir, "MarketFilter.filter");
+        File.WriteAllText(path, FilterWriter.OldMarker + "\n");
+        Assert.True((await updater.Run(S)).Changed);
+        Assert.StartsWith(FilterWriter.Marker, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void SettingsMoveToTheNewNameOnce()
+    {
+        var dir = Directory.CreateTempSubdirectory("poe2filter").FullName;
+        string now = Path.Combine(dir, "new"), old = Path.Combine(dir, "old");
+        Settings.Move(old, now);
+        Assert.False(Directory.Exists(now));
+        Directory.CreateDirectory(old);
+        File.WriteAllText(Path.Combine(old, "settings.json"), "mine");
+        using (File.OpenRead(Path.Combine(old, "settings.json"))) Settings.Move(old, now);
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(old, "settings.json")));
+        Settings.Move(old, now);
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(now, "settings.json")));
+        Directory.CreateDirectory(old);
+        Settings.Move(old, now);
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(now, "settings.json")));
     }
 }
