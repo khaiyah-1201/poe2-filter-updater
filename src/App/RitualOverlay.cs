@@ -305,6 +305,9 @@ sealed class RitualOverlay : Form
 
     public static bool GameInFront() => IsGame(GetForegroundWindow());
 
+    /// <summary>Where the game is on the screen, or null when it is not in front.</summary>
+    public static Rectangle? GameArea() => GetForegroundWindow() is var window && IsGame(window) ? ClientArea(window) : null;
+
     static bool IsGame(IntPtr window)
     {
         var title = new StringBuilder(64);

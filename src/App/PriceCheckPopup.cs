@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace Poe2Multitool;
@@ -8,7 +7,7 @@ sealed record PriceBook(string League, List<PricedItem> Items, Coins Coins, int 
 
 /// <summary>
 /// Shows the price of an item the player copies with Ctrl+C in the game. The prices are the ones the app already has, so
-/// checking sends nothing anywhere. A trade search only opens in the browser, one per click. Nothing is sent to the game.
+/// checking sends nothing anywhere. Rares have no such price, so they go to the trade panel. Nothing is sent to the game.
 /// </summary>
 sealed class PriceCheckPopup : Form
 {
@@ -17,13 +16,15 @@ sealed class PriceCheckPopup : Form
     readonly TableLayoutPanel body = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Padding = new Padding(Theme.Px(14), Theme.Px(10), Theme.Px(14), Theme.Px(12)) };
     readonly Label warning = new() { AutoSize = true, Font = Theme.Small, Margin = new Padding(0, Theme.Px(8), 0, 0) };
     readonly DarkButton trade = new() { Text = "Search trade site", TabStop = false, Margin = new Padding(0, Theme.Px(10), 0, 0) };
-    static readonly Color Slow = Color.FromArgb(235, 180, 80), Stop = Color.FromArgb(255, 110, 100);
+    readonly TradePanel panel;
+    public static readonly Color Slow = Color.FromArgb(235, 180, 80), Stop = Color.FromArgb(255, 110, 100);
     PriceBook? book;
     CopiedItem? item;
     bool listening;
 
     public PriceCheckPopup()
     {
+        panel = new(pace);
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
@@ -63,7 +64,9 @@ sealed class PriceCheckPopup : Form
     {
         if (on == listening) return;
         listening = on ? AddClipboardFormatListener(Handle) : !RemoveClipboardFormatListener(Handle);
-        if (!on) Dismiss();
+        if (on) return;
+        Dismiss();
+        panel.Dismiss();
     }
 
     protected override void WndProc(ref Message m)
@@ -81,7 +84,15 @@ sealed class PriceCheckPopup : Form
         {
             if (!Clipboard.ContainsText()) return;
             var copied = CopiedItem.Read(Clipboard.GetText(), book?.Bases ?? new());
-            if (copied is not null) Display(copied);
+            if (copied is null) return;
+            if (book is not null && copied is { Rarity: "Rare" or "Magic", Unidentified: false })
+            {
+                Dismiss();
+                panel.Display(copied, new(copied, book.Mods), book.League);
+                return;
+            }
+            panel.Dismiss();
+            Display(copied);
         }
         catch (Exception e) { Log.Add("Price check: " + e.Message); }
     }
@@ -109,7 +120,7 @@ sealed class PriceCheckPopup : Form
             foreach (var p in found.Take(8))
                 Line(found.Count > 1 ? p.Name : "Price", (p.Listings < book.MinListings ? "about " : "") + book.Coins.Text(p.Price));
             if (found.Count > 1) Line("Unidentified, so it can be any of these.", ink: Theme.Dim, font: Theme.Small);
-            else if (found.Count == 0) Line(copied.Rarity is "Rare" or "Magic" ? "Its price depends on its mods. Compare it on the trade site." : "poe.ninja has no price for this.", ink: Theme.Dim, font: Theme.Small);
+            else if (found.Count == 0) Line(copied.Rarity is "Rare" or "Magic" ? "Its price depends on its mods. Identify it first." : "poe.ninja has no price for this.", ink: Theme.Dim, font: Theme.Small);
             else if (found[0].Listings < book.MinListings) Line("Only a few are for sale, so this is a rough price.", ink: Theme.Dim, font: Theme.Small);
             body.Controls.Add(trade);
             body.SetColumnSpan(trade, 2);
@@ -160,10 +171,10 @@ sealed class PriceCheckPopup : Form
     void Search()
     {
         if (item is null || book is null) return;
-        pace.Add(DateTime.UtcNow);
-        try { Process.Start(new ProcessStartInfo(item.SearchPage(book.League, book.Mods)) { UseShellExecute = true }); }
-        catch (Exception e) { Log.Add("Price check: " + e.Message); }
-        ShowPace();
+        Dismiss();
+        panel.Display(item, new(item, book.Mods), book.League);
+        panel.Activate();
+        _ = panel.Search();
     }
 
     void Dismiss()
@@ -181,7 +192,7 @@ sealed class PriceCheckPopup : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { Listen(false); watch.Dispose(); }
+        if (disposing) { Listen(false); watch.Dispose(); panel.Dispose(); }
         base.Dispose(disposing);
     }
 

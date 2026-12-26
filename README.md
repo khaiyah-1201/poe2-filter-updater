@@ -83,9 +83,11 @@ in `settings.json`. It needs a filter made by NeverSink or FilterBlade.
 ## Price check
 
 Turn on **Check items I copy**, point at an item in the game and press Ctrl+C. Its price appears beside it. The app reads the
-clipboard once per copy and uses the prices it already has, so checking sends nothing. **Search trade site** opens your browser
-with the item filled in, which is the way to compare rares. It warns you when you search so fast that the site may lock you out;
-the limits are careful guesses, because the site does not publish them. No tool like this is approved by GGG.
+clipboard once per copy and uses the prices it already has, so checking sends nothing.
+
+Copy a rare and a panel opens beside your inventory instead. Tick the stats that matter, change their limits and press **Search**:
+the trade site's own page loads below them. It asks you to sign in there once; the app does not see your password. Each press loads
+the page once, and you are warned before you search so fast that the site locks you out. No tool like this is approved by GGG.
 
 ## Ritual overlay
 

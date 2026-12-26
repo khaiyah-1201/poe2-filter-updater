@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -8,6 +7,9 @@ namespace Poe2Multitool;
 /// <summary>An item as the game copies it with Ctrl+C.</summary>
 public sealed record CopiedItem(string Class, string Rarity, string Name, string Base, int? Level, int? GemLevel, bool Unidentified, List<(string Text, double Value)> Mods)
 {
+    /// <summary>The lines with a name, such as "Evasion Rating" or "Sockets".</summary>
+    public Dictionary<string, string> Details { get; init; } = new();
+    public List<(string Text, double Value)> Implicits { get; init; } = new();
     static readonly Regex Roll = new(@"(?<=\d)\(-?[\d.]+(?:-[\d.]+)?\)"), Number = new(@"[+-]?\d+(?:\.\d+)?"), Kind = new(@" \(([a-z ]+)\)$");
     // These come from the base, sockets or anointing, so another item can have them just as well.
     static readonly HashSet<string> NotItsOwn = new() { "implicit", "rune", "enchant", "augmented", "augment" };
@@ -31,16 +33,20 @@ public sealed record CopiedItem(string Class, string Rarity, string Name, string
         // A magic item has its base somewhere in its name, and quality puts a word before it.
         if (!bases.Contains(type)) type = bases.Where(b => (" " + type + " ").Contains(" " + b + " ")).MaxBy(b => b.Length) ?? type;
 
-        var mods = new List<(string, double)>();
+        var details = new Dictionary<string, string>();
+        foreach (var line in rest.Where(l => !l.StartsWith('{')))
+            if (line.IndexOf(": ") is > 0 and var colon) details.TryAdd(line[..colon], line[(colon + 2)..]);
+        List<(string, double)> mods = new(), implicits = new();
         foreach (var line in rest.Where(l => !l.StartsWith('{') && !l.Contains(": ")))
         {
             var kind = Kind.Match(line);
-            if (kind.Success && NotItsOwn.Contains(kind.Groups[1].Value)) continue;
+            var built = kind.Success && kind.Groups[1].Value == "implicit";
+            if (!built && kind.Success && NotItsOwn.Contains(kind.Groups[1].Value)) continue;
             var mod = Roll.Replace(kind.Success ? line[..kind.Index] : line, "");
             var numbers = Number.Matches(mod).Select(m => double.Parse(m.Value, CultureInfo.InvariantCulture)).ToList();
-            mods.Add((mod, numbers.Count == 0 ? 0 : numbers.Average()));
+            (built ? implicits : mods).Add((mod, numbers.Count == 0 ? 0 : numbers.Average()));
         }
-        return new(Field(head, "Item Class"), rarity, names[0], type, Whole("Item Level"), Whole("Level"), rest.Contains("Unidentified"), mods);
+        return new(Field(head, "Item Class"), rarity, names[0], type, Whole("Item Level"), Whole("Level"), rest.Contains("Unidentified"), mods) { Details = details, Implicits = implicits };
     }
 
     public bool IsUnique => Rarity == "Unique";
@@ -53,36 +59,6 @@ public sealed record CopiedItem(string Class, string Rarity, string Name, string
         if (Rarity is "Magic" or "Rare") return new();
         var levelled = $"{Name} (Level {GemLevel})";
         return all.Where(p => p.Name == Name || GemLevel is not null && p.Name == levelled).Take(1).ToList();
-    }
-
-    /// <summary>The trade site's search page for items like this one, already filled in.</summary>
-    /// <param name="stats">The trade site's ids by mod, from TradeStats.</param>
-    public string SearchPage(string league, IReadOnlyDictionary<string, string[]> stats)
-    {
-        var filters = new Dictionary<string, object>();
-        var query = new Dictionary<string, object> { ["status"] = new { option = "available" }, ["type"] = Base };
-        object Only(object value) => new { filters = value };
-        if (IsUnique && !Unidentified) query["name"] = Name;
-        else if (Rarity is "Magic" or "Rare" or "Normal")
-            filters["type_filters"] = Only(Rarity == "Normal" && Level is { } level ? new { rarity = new { option = "nonunique" }, ilvl = new { min = level } } : new { rarity = new { option = "nonunique" } });
-        else if (Rarity == "Gem" && GemLevel is { } gem) filters["misc_filters"] = Only(new { gem_level = new { min = gem } });
-
-        // A mod can have several ids, for one weapon and for everything, and an item has only one of them. Asking for a number
-        // of matches covers that. No two rares are alike, so it asks for most of the mods, each at nine tenths of its roll.
-        var mods = Rarity is "Magic" or "Rare" ? Mods.Where(m => stats.ContainsKey(Pattern(m.Text))).ToList() : new();
-        if (mods.Count > 0)
-            query["stats"] = new[]
-            {
-                new
-                {
-                    type = "count", value = new { min = Math.Max(1, (int)Math.Ceiling(mods.Count * 0.6)) },
-                    filters = mods.SelectMany(m => stats[Pattern(m.Text)].Select(id => m.Value > 0
-                        ? (object)new { id, value = new { min = Math.Round(m.Value * 0.9, 1) } } : new { id })).ToArray()
-                }
-            };
-        if (filters.Count > 0) query["filters"] = filters;
-        var json = JsonSerializer.Serialize(new { query, sort = new { price = "asc" } }, new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-        return $"https://www.pathofexile.com/trade2/search/poe2/{Uri.EscapeDataString(league)}?q={Uri.EscapeDataString(json)}";
     }
 }
 
@@ -117,12 +93,12 @@ public static class TradeStats
 }
 
 /// <summary>
-/// Counts trade searches, because the site locks out whoever searches too fast. It does not publish its limits and can change them,
-/// so these are careful guesses. Searches made on the site itself are not seen here.
+/// Counts trade searches, because the site locks out whoever searches too fast. These are the limits it
+/// gives with its answers, plus two seconds for safety. It can change them. Searches made on the page itself are not seen here.
 /// </summary>
 public sealed class SearchPace
 {
-    public static readonly (int Searches, int Seconds)[] Limits = { (5, 10), (15, 60), (30, 300) };
+    public static readonly (int Searches, int Seconds)[] Limits = { (5, 12), (15, 62), (30, 302), (600, 21602) };
     readonly List<DateTime> times = new();
 
     public void Add(DateTime now)
@@ -148,7 +124,7 @@ public sealed class SearchPace
     /// <summary>What to tell the user, or null while there is nothing to worry about.</summary>
     public string? Warning(DateTime now) => At(now) switch
     {
-        (0, var wait) => $"Too fast! Wait {wait} s, or the trade site may lock you out.",
+        (0, var wait) => $"Too fast! Wait {(wait < 120 ? $"{wait} s" : $"{(wait + 59) / 60} min")}, or the trade site may lock you out.",
         (<= 2 and var left, _) => $"Slow down: {left} more {(left == 1 ? "search" : "searches")} before you should wait.",
         _ => null
     };
