@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Poe2Multitool;
 using Xunit;
 
@@ -30,85 +29,31 @@ public class PriceCheckTests
     [InlineData("Rarity: Rare")]
     public void OtherTextIsNotAnItem(string text) => Assert.Null(CopiedItem.Read(text, Bases));
 
-    const string Rare = "Item Class: Rings\nRarity: Rare\nDoom Loop\nSapphire Ring\n--------\nRequires: Level 60\n--------\nItem Level: 80\n--------\n+25% to Cold Resistance (implicit)\n--------\n{ Prefix Modifier \"Hale\" (Tier: 1) — Life }\n+100(90-109) to maximum Life\n+30% to Fire Resistance (fractured)\nAdds 10 to 20 Fire damage to Attacks\nSomething no one has heard of";
-    static readonly Dictionary<string, string[]> Stats = TradeStats.Read(TradeStats.Shorten("""
-        [{"ids":["a"],"trade_stats":[{"id":"explicit.life","text":"# to maximum Life","type":"explicit"},{"id":"implicit.life","text":"# to maximum Life","type":"implicit"}]},
-         {"ids":["b"],"trade_stats":[{"id":"explicit.fire","text":"#% to Fire Resistance","type":"explicit"},{"id":"fractured.fire","text":"#% to Fire Resistance","type":"fractured"}]},
-         {"ids":["c"],"trade_stats":[{"id":"explicit.adds","text":"Adds # to # Fire damage to Attacks","type":"explicit"},{"id":"explicit.key|4","text":"Blood Magic","type":"explicit"}]},
-         {"ids":["d"],"trade_stats":[{"id":"explicit.cold","text":"#% to Cold Resistance","type":"explicit"}]},{"ids":["e"]}]
-        """));
+    static RareCheck Check(string text) => new(Read(text));
 
+    // The detailed copy: a line in braces above each mod, and a comma in large numbers.
     [Fact]
-    public void AttackSpeedCanBeTheWeaponsOwn() => Assert.Contains("explicit.stat_210067635",
-        TradeStats.Read(TradeStats.Shorten("""[{"trade_stats":[{"id":"explicit.stat_681332047","text":"#% increased Attack Speed","type":"explicit"}]}]"""))["#% increased Attack Speed"]);
-
-    static JsonElement Query(string text)
+    public void ARareShowsItsTotalsAndTiers()
     {
-        return Query(new TradeSearch(Read(text), Stats));
-    }
-
-    static JsonElement Query(TradeSearch search)
-    {
-        var page = search.Page("My League");
-        const string start = "https://www.pathofexile.com/trade2/search/poe2/My%20League?q=";
-        Assert.StartsWith(start, page);
-        return JsonDocument.Parse(Uri.UnescapeDataString(page[start.Length..])).RootElement.GetProperty("query");
+        var c = Check("Item Class: Crossbows\nRarity: Rare\nDragon Core\nSiege Crossbow\n--------\nQuality: +29% (augmented)\nPhysical Damage: 414-1,043 (augmented)\nElemental Damage: 27-36 (fire), 9-13 (cold)\nAttacks per Second: 2.00 (augmented)\n--------\nItem Level: 82\n--------\n36% increased Physical Damage (rune)\n--------\n{ Implicit Modifier }\nGrenade Skills Fire an additional Projectile\n--------\n{ Prefix Modifier \"Merciless\" (Tier: 1) \u2014 Damage }\n173(170-179)% increased Physical Damage\n{ Prefix Modifier \"Dictator's\" (Tier: 2) \u2014 Damage }\n78(75-79)% increased Physical Damage\n+175(175-200) to Accuracy Rating\n{ Suffix Modifier \"of Infamy\" \u2014 Speed }\n25(23-25)% increased Attack Speed (fractured)\n{ Suffix Modifier \"of the Sniper\" (Tier: 1) }\n+7 to Level of all Projectile Skills\n--------\nFractured Item");
+        Assert.Equal(new[] { "Damage per second 1542", "Physical 1457", "Elemental 85" }, c.Totals.Select(t => $"{t.Name} {t.Value}"));
+        Assert.Equal(new (string, int?)[] { ("173% increased Physical Damage", 1), ("78% increased Physical Damage, +175 to Accuracy Rating", 2), ("25% increased Attack Speed", null), ("+7 to Level of all Projectile Skills", 1) }, c.Mods);
+        Assert.Equal((3, true), (c.High, c.Promising));
     }
 
     [Fact]
-    public void ARareIsSearchedByMostOfItsMods()
+    public void ThePlainCopyStillHasTotals()
     {
-        var q = Query(Rare);
-        Assert.False(q.TryGetProperty("type", out _));
-        Assert.Equal("accessory.ring", q.GetProperty("filters").GetProperty("type_filters").GetProperty("filters").GetProperty("category").GetProperty("option").GetString());
-        var group = q.GetProperty("stats")[0];
-        Assert.Equal("count", group.GetProperty("type").GetString());
-        Assert.Equal(2, group.GetProperty("value").GetProperty("min").GetInt32());
-        Assert.Equal(new[] { "pseudo.pseudo_total_elemental_resistance 49", "explicit.life 90", "explicit.adds 13.5" },
-            group.GetProperty("filters").EnumerateArray().Select(f => $"{f.GetProperty("id").GetString()} {f.GetProperty("value").GetProperty("min").GetDouble()}"));
+        var c = Check("Item Class: Body Armours\nRarity: Rare\nDoom Shell\nSilk Robe\n--------\nEvasion Rating: 1,759 (augmented)\nEnergy Shield: 549 (augmented)\n--------\nItem Level: 80\n--------\n+5% to all Elemental Resistances (implicit)\n--------\n+40% to Fire Resistance\n+10% to Cold and Lightning Resistances\n+12% to Fire and Chaos Resistances\n+30% to Chaos Resistance\n--------\nCorrupted");
+        Assert.Equal(new[] { "Evasion Rating 1759", "Energy Shield 549", "Elemental resistance 87%" }, c.Totals.Select(t => $"{t.Name} {t.Value}"));
+        Assert.Empty(c.Mods);
+        Assert.False(c.Promising);
     }
 
-    [Fact]
-    public void ArmourAndWeaponsAreSearchedByTheirTotals()
-    {
-        var stats = new[] { "#% increased Evasion and Energy Shield", "# to Evasion Rating", "#% to Fire Resistance", "#% to Cold Resistance", "# to maximum Life", "Adds # to # Fire Damage", "#% increased Physical Damage", "# to Dexterity" }.ToDictionary(s => s, s => new[] { "x." + s });
-        var armour = new TradeSearch(Read("Item Class: Body Armours\nRarity: Rare\nDoom Shell\nSilk Robe\n--------\nQuality: +28% (augmented)\nEvasion Rating: 1759 (augmented)\nEnergy Shield: 549 (augmented)\n--------\nSockets: S S S \n--------\nItem Level: 80\n--------\n100% increased Evasion and Energy Shield\n+50 to Evasion Rating\n+40% to Fire Resistance\n+31% to Cold Resistance\n+90 to maximum Life\n--------\nCorrupted"), stats);
-        Assert.Equal(new[] { "Evasion Rating: 1759 True 1583", "Energy Shield: 549 True 494", "71% total Elemental Resistance True 63", "100% increased Evasion and Energy Shield False 90",
-            "+50 to Evasion Rating False 45", "+40% to Fire Resistance False 36", "+31% to Cold Resistance False 27", "+90 to maximum Life True 81" }, armour.Lines.Select(l => $"{l.Text} {l.On} {l.Min}"));
-        Assert.Equal((3, 2, 2), (armour.Sockets, armour.Ticked, armour.Needed));
-        armour.SameSockets = armour.SameLevel = true;
-        armour.Lines[0].Max = 2000;
-        var filters = Query(armour).GetProperty("filters");
-        Assert.Equal("""{"rune_sockets":{"min":3},"ev":{"min":1583,"max":2000},"es":{"min":494}}""", filters.GetProperty("equipment_filters").GetProperty("filters").GetRawText());
-        Assert.Equal(80, filters.GetProperty("type_filters").GetProperty("filters").GetProperty("ilvl").GetProperty("min").GetInt32());
-
-        var bow = new TradeSearch(Read("Item Class: Bows\nRarity: Rare\nDoom Bow\nWarmonger Bow\n--------\nPhysical Damage: 100-200 (augmented)\nElemental Damage: 10-20 (augmented), 30-40 (augmented)\nCritical Hit Chance: 5.00%\nAttacks per Second: 1.20\n--------\n150% increased Physical Damage\nAdds 10 to 20 Fire Damage\n+45 to Dexterity"), stats);
-        Assert.Equal(new[] { "Damage per second: 240 True", "Physical damage per second: 180 False", "Elemental damage per second: 60 False", "150% increased Physical Damage False", "Adds 10 to 20 Fire Damage False", "+45 to Dexterity True" }, bow.Lines.Select(l => $"{l.Text} {l.On}"));
-    }
-
-    [Fact]
-    public void OtherItemsAreSearchedByNameOrLevel()
-    {
-        Assert.Equal("Seeing Stars", Query("Item Class: One Hand Maces\nRarity: Unique\nSeeing Stars\nMarching Mace").GetProperty("name").GetString());
-        Assert.Equal(20, Query("Item Class: Skill Gems\nRarity: Gem\nFireball\n--------\nSpell\nLevel: 20 (Max)").GetProperty("filters").GetProperty("misc_filters").GetProperty("filters").GetProperty("gem_level").GetProperty("min").GetInt32());
-        Assert.Equal("Sapphire Ring", Query("Item Class: Rings\nRarity: Normal\nSapphire Ring\n--------\nItem Level: 5").GetProperty("type").GetString());
-    }
-
-    [Fact]
-    public void WarnsBeforeSearchingTooFast()
-    {
-        var now = new DateTime(2026, 1, 1);
-        var pace = new SearchPace();
-        Assert.Null(pace.Warning(now));
-        for (var i = 0; i < 3; i++) pace.Add(now.AddSeconds(i));
-        Assert.Equal((2, 0), pace.At(now.AddSeconds(3)));
-        Assert.StartsWith("Slow down", pace.Warning(now.AddSeconds(3)));
-        for (var i = 3; i < 5; i++) pace.Add(now.AddSeconds(i));
-        Assert.Equal((0, 7), pace.At(now.AddSeconds(5)));
-        Assert.StartsWith("Too fast! Wait 7 s", pace.Warning(now.AddSeconds(5)));
-        Assert.Null(pace.Warning(now.AddSeconds(17)));
-        // Slower, but too many in a minute.
-        for (var i = 0; i < 10; i++) pace.Add(now.AddSeconds(17 + i * 3));
-        Assert.Equal((0, 15), pace.At(now.AddSeconds(47)));
-    }
+    [Theory]
+    [InlineData("Magic", 2, 2, true)]
+    [InlineData("Magic", 1, 5, false)]
+    [InlineData("Rare", 1, 1, false)]
+    public void OnlyHighTiersArePromising(string rarity, int first, int second, bool expected) => Assert.Equal(expected,
+        Check($"Item Class: Rings\nRarity: {rarity}\nSapphire Ring\n--------\n{{ Prefix Modifier \"A\" (Tier: {first}) }}\n+90(80-90) to maximum Life\n{{ Suffix Modifier \"B\" (Tier: {second}) }}\n+9(8-9) to Strength").Promising);
 }

@@ -100,8 +100,7 @@ sealed class MainForm : Form
             Row("Wait after reroll", "Seconds. Raise it if items are read before they have all appeared.", ritualWait, 90));
         var checkPage = Page("Price check", "Point at an item in the game, press Ctrl+C, and its price appears beside it.",
             Row("Check items I copy", "Reads the clipboard once each time you copy something in the game. Prices are the ones on the Prices page, so checking sends nothing.", check),
-            Row("Rares and trade searches", "Copy a rare and a panel opens beside your inventory. Tick the stats that matter, then press Search. The trade page asks you to sign in once.", new Label { AutoSize = true }),
-            Row("Search speed", $"The trade site locks out fast searchers. You are warned before {string.Join(", ", SearchPace.Limits.Select(l => $"{l.Searches} in {(l.Seconds < 60 ? $"{l.Seconds - 2} s" : l.Seconds < 3600 ? $"{l.Seconds / 60} min" : $"{l.Seconds / 3600} hours")}"))}. Searches you make on the page itself are not counted.", new Label { AutoSize = true }));
+            Row("Rares", "No tool can know their price from the item alone, so you see their totals and the tier of each mod instead. Tier 1 is the best.", new Label { AutoSize = true }));
         var pricesPage = PricesPage();
 
         // Added from the inside out: what is docked last gets its edge first.
@@ -271,7 +270,7 @@ sealed class MainForm : Form
         {
             var updater = new Updater(client);
             var bases = (await updater.KnownItems()).Keys.ToHashSet();
-            popup.SetPrices(new(prices.League, prices.Items, prices.Coins, settings.MinListings, bases, await updater.TradeMods()));
+            popup.SetPrices(new(prices.League, prices.Items, prices.Coins, settings.MinListings, bases));
         }
         catch (Exception e)
         {

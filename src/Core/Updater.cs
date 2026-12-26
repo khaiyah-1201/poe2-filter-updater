@@ -76,9 +76,6 @@ public sealed class Updater
     public async Task<Dictionary<string, string>> KnownItems(CancellationToken ct = default) =>
         (await Daily("game-items.txt", client.BaseItems, ct)).Split('\n').Select(l => l.Split('\t')).Where(l => l.Length == 2).ToDictionary(l => l[0], l => l[1]);
 
-    /// <summary>The trade site's ids for item mods.</summary>
-    public async Task<Dictionary<string, string[]>> TradeMods(CancellationToken ct = default) => TradeStats.Read(await Daily("trade-stats.txt", client.TradeMods, ct));
-
     /// <summary>The text of the filter to build on.</summary>
     public async Task<string> BaseFilter(Settings s, IProgress<string>? progress = null, CancellationToken ct = default)
     {
